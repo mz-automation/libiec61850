@@ -6,10 +6,19 @@
 
 #include "iec61850_client.h"
 
+#include <signal.h>
 #include <stdlib.h>
 #include <stdio.h>
 
 #include "hal_thread.h"
+
+static bool running = true;
+
+void
+sigint_handler(int signalId)
+{
+    running = false;
+}
 
 void
 reportCallbackFunction(void* parameter, ClientReport report)
@@ -19,24 +28,25 @@ reportCallbackFunction(void* parameter, ClientReport report)
     printf("received report for %s\n", ClientReport_getRcbReference(report));
 
     int i;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 4; i++)
+    {
         ReasonForInclusion reason = ClientReport_getReasonForInclusion(report, i);
 
-        if (reason != IEC61850_REASON_NOT_INCLUDED) {
+        if (reason != IEC61850_REASON_NOT_INCLUDED)
+        {
             printf("  GGIO1.SPCSO%i.stVal: %i (included for reason %i)\n", i,
-                    MmsValue_getBoolean(MmsValue_getElement(dataSetValues, i)), reason);
+                   MmsValue_getBoolean(MmsValue_getElement(dataSetValues, i)), reason);
         }
     }
 }
 
-int main(int argc, char** argv) {
-
+int main(int argc, char** argv)
+{
     char* hostname;
     int tcpPort = 102;
     const char* localIp = NULL;
     int localTcpPort = -1;
     
-
     if (argc > 1)
         hostname = argv[1];
     else
@@ -51,12 +61,15 @@ int main(int argc, char** argv) {
     if (argc > 4)
         localTcpPort = atoi(argv[4]);
 
+    signal(SIGINT, sigint_handler);
+
     IedClientError error;
 
     IedConnection con = IedConnection_create();
 
     /* Optional bind to local IP address/interface */
-    if (localIp) {
+    if (localIp)
+    {
         IedConnection_setLocalAddress(con, localIp, localTcpPort);
         printf("Bound to Local Address: %s:%i\n", localIp, localTcpPort);
     }
@@ -66,18 +79,20 @@ int main(int argc, char** argv) {
 
     if (error == IED_ERROR_OK)
     {
-        printf("Connected\n");
+        printf("Connected (press Ctrl-C to close connection)\n");
 
         /* read an analog measurement value from server */
         MmsValue* value = IedConnection_readObject(con, &error, "simpleIOGenericIO/GGIO1.AnIn1.mag.f", IEC61850_FC_MX);
 
         if (value != NULL)
         {
-            if (MmsValue_getType(value) == MMS_FLOAT) {
+            if (MmsValue_getType(value) == MMS_FLOAT)
+            {
                 float fval = MmsValue_toFloat(value);
                 printf("read float value: %f\n", fval);
             }
-            else if (MmsValue_getType(value) == MMS_DATA_ACCESS_ERROR) {
+            else if (MmsValue_getType(value) == MMS_DATA_ACCESS_ERROR)
+            {
                 printf("Failed to read value (error code: %i)\n", MmsValue_getDataAccessError(value));
             }
 
@@ -96,7 +111,8 @@ int main(int argc, char** argv) {
         /* read data set */
         ClientDataSet clientDataSet = IedConnection_readDataSetValues(con, &error, "simpleIOGenericIO/LLN0.Events", NULL);
 
-        if (clientDataSet == NULL) {
+        if (clientDataSet == NULL)
+        {
             printf("failed to read dataset\n");
             goto close_connection;
         }
@@ -105,7 +121,8 @@ int main(int argc, char** argv) {
         ClientReportControlBlock rcb =
                 IedConnection_getRCBValues(con, &error, "simpleIOGenericIO/LLN0.RP.EventsRCB01", NULL);
 
-        if (rcb) {
+        if (rcb)
+        {
             bool rptEna = ClientReportControlBlock_getRptEna(rcb);
 
             printf("RptEna = %i\n", rptEna);
@@ -132,7 +149,10 @@ int main(int argc, char** argv) {
             if (error != IED_ERROR_OK)
                 printf("Error triggering a GI report (code: %i)\n", error);
 
-            Thread_sleep(60000);
+            while (running)
+            {
+                Thread_sleep(100);
+            }
 
             /* disable reporting */
             ClientReportControlBlock_setRptEna(rcb, false);
@@ -150,9 +170,9 @@ close_connection:
 
         IedConnection_close(con);
     }
-    else {
+    else
+    {
         printf("Failed to connect to %s:%i\n", hostname, tcpPort);
-        Thread_sleep(60000);
     }
 
     IedConnection_destroy(con);
