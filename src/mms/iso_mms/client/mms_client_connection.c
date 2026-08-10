@@ -1577,8 +1577,18 @@ connectionHandlingThread(void* parameter)
 {
     MmsConnection self = (MmsConnection) parameter;
 
-    while (self->connectionThreadRunning)
+    while (true)
     {
+        Semaphore_wait(self->connectionThreadLock);
+
+        if (self->connectionThreadRunning == false)
+        {
+            Semaphore_post(self->connectionThreadLock);
+            break;
+        }
+
+        Semaphore_post(self->connectionThreadLock);
+
         if (MmsConnection_tick(self))
             Thread_sleep(10);
     }
@@ -1637,6 +1647,7 @@ MmsConnection_createInternal(TLSConfiguration tlsConfig, bool createThread)
         self->isoClient = IsoClientConnection_create(tlsConfig, self->isoParameters, (IsoIndicationCallback) mmsIsoCallback, (void*) self);
 
 #if (CONFIG_MMS_THREADLESS_STACK == 0)
+        self->connectionThreadLock = Semaphore_create(1);
         self->createThread = createThread;
         self->connectionHandlingThread = NULL;
         self->connectionThreadRunning = false;
@@ -1674,18 +1685,24 @@ MmsConnection_destroy(MmsConnection self)
     if (self)
     {
 #if (CONFIG_MMS_THREADLESS_STACK == 0)
-        if (self->createThread)
+        Semaphore_wait(self->connectionThreadLock);
+
+        if (self->createThread && self->connectionHandlingThread && self->connectionThreadRunning)
         {
-            if (self->connectionHandlingThread)
-            {
-                if (self->connectionThreadRunning)
-                {
-                    self->connectionThreadRunning = false;
-                    Thread_destroy(self->connectionHandlingThread);
-                    self->connectionHandlingThread = NULL;
-                }
-            }
+            self->connectionThreadRunning = false;
+
+            Semaphore_post(self->connectionThreadLock);
+
+            Thread_destroy(self->connectionHandlingThread);
+
+            self->connectionHandlingThread = NULL;
         }
+        else
+        {
+            Semaphore_post(self->connectionThreadLock);
+        }
+
+        Semaphore_destroy(self->connectionThreadLock);
 #endif
 
         if (self->isoClient != NULL)
@@ -1951,9 +1968,13 @@ MmsConnection_connectAsync(MmsConnection self, MmsError* mmsError, const char* s
     {
         if (self->connectionHandlingThread == NULL)
         {
+            Semaphore_wait(self->connectionThreadLock);
+
             self->connectionHandlingThread = Thread_create(connectionHandlingThread, self, false);
             self->connectionThreadRunning = true;
             Thread_start(self->connectionHandlingThread);
+
+            Semaphore_post(self->connectionThreadLock);
         }
     }
 #endif
