@@ -483,7 +483,7 @@ handleConfirmedErrorPdu(
  * \note This function locks the task's semaphore and does not unlock it. The caller is responsible for unlocking the semaphore.
  */
 static MmsObtainFileTask
-getUploadTaskByInvokeId(MmsServer mmsServer, uint32_t invokeId)
+getUploadTaskByInvokeId(MmsServer mmsServer, uint32_t invokeId, MmsServerConnection connection)
 {
     int i;
     for (i = 0; i < CONFIG_MMS_SERVER_MAX_GET_FILE_TASKS; i++)
@@ -492,7 +492,8 @@ getUploadTaskByInvokeId(MmsServer mmsServer, uint32_t invokeId)
         Semaphore_wait(mmsServer->fileUploadTasks[i].taskLock);
 #endif
 
-        if ((mmsServer->fileUploadTasks[i].state != 0) && (mmsServer->fileUploadTasks[i].lastRequestInvokeId == invokeId))
+        if ((mmsServer->fileUploadTasks[i].state != 0) && (mmsServer->fileUploadTasks[i].lastRequestInvokeId == invokeId)
+            && (mmsServer->fileUploadTasks[i].connection == connection))
         {
             return &(mmsServer->fileUploadTasks[i]);
         }
@@ -585,7 +586,7 @@ handleConfirmedResponsePdu(
                     printf("MMS_SERVER: received file-open-response\n");
 
                 {
-                    MmsObtainFileTask fileTask = getUploadTaskByInvokeId(self->server, invokeId);
+                    MmsObtainFileTask fileTask = getUploadTaskByInvokeId(self->server, invokeId, self);
 
                     if (fileTask)
                     {
@@ -623,7 +624,7 @@ handleConfirmedResponsePdu(
                     if (DEBUG_MMS_SERVER)
                         printf("MMS_SERVER: received file-read-response\n");
 
-                    MmsObtainFileTask fileTask = getUploadTaskByInvokeId(self->server, invokeId);
+                    MmsObtainFileTask fileTask = getUploadTaskByInvokeId(self->server, invokeId, self);
 
                     if (fileTask)
                     {
@@ -676,7 +677,7 @@ handleConfirmedResponsePdu(
                     if (DEBUG_MMS_SERVER)
                         printf("MMS_SERVER: received file-close-response\n");
 
-                    MmsObtainFileTask fileTask = getUploadTaskByInvokeId(self->server, invokeId);
+                    MmsObtainFileTask fileTask = getUploadTaskByInvokeId(self->server, invokeId, self);
 
                     if (fileTask)
                     {
