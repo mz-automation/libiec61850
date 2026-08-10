@@ -477,14 +477,29 @@ handleConfirmedErrorPdu(
     }
 }
 
+/**
+ * Get the upload task by its invoke ID. Returns NULL if no matching task is found.
+ *
+ * \note This function locks the task's semaphore and does not unlock it. The caller is responsible for unlocking the semaphore.
+ */
 static MmsObtainFileTask
 getUploadTaskByInvokeId(MmsServer mmsServer, uint32_t invokeId)
 {
     int i;
     for (i = 0; i < CONFIG_MMS_SERVER_MAX_GET_FILE_TASKS; i++)
     {
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+        Semaphore_wait(mmsServer->fileUploadTasks[i].taskLock);
+#endif
+
         if ((mmsServer->fileUploadTasks[i].state != 0) && (mmsServer->fileUploadTasks[i].lastRequestInvokeId == invokeId))
+        {
             return &(mmsServer->fileUploadTasks[i]);
+        }
+
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+        Semaphore_post(mmsServer->fileUploadTasks[i].taskLock);
+#endif
     }
 
     return NULL;
@@ -587,6 +602,11 @@ handleConfirmedResponsePdu(
                                 printf("MMS_SERVER: error parsing file-open-response\n");
                             fileTask->state = MMS_FILE_UPLOAD_STATE_SEND_OBTAIN_FILE_ERROR_SOURCE;
                         }
+
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+                        /* release the lock that was acquired in getUploadTaskByInvokeId */
+                        Semaphore_post(fileTask->taskLock);
+#endif
                     }
                     else {
                         /* ignore */
@@ -634,6 +654,11 @@ handleConfirmedResponsePdu(
                                     printf("MMS_SERVER: error parsing file-read-response\n");
                             }
                         }
+
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+                        /* release the lock that was acquired in getUploadTaskByInvokeId */
+                        Semaphore_post(fileTask->taskLock);
+#endif
                     }
                     else
                     {
@@ -662,6 +687,11 @@ handleConfirmedResponsePdu(
                         }
 
                         fileTask->state = MMS_FILE_UPLOAD_STATE_SEND_OBTAIN_FILE_RESPONSE;
+
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+                        /* release the lock that was acquired in getUploadTaskByInvokeId */
+                        Semaphore_post(fileTask->taskLock);
+#endif
                     }
                     else
                     {
