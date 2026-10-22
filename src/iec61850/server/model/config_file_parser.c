@@ -237,6 +237,7 @@ setValue(char* lineBuffer, DataAttribute* dataAttribute)
                 int value;
                 if (sscanf(valueIndicator + 1, "%i", &value) != 1) goto exit_error;
                 dataAttribute->mmsValue = MmsValue_newBitString(-10);
+                if (dataAttribute->mmsValue == NULL) goto exit_error;
                 MmsValue_setBitStringFromIntegerBigEndian(dataAttribute->mmsValue, value);
             }
             break;
@@ -246,6 +247,7 @@ setValue(char* lineBuffer, DataAttribute* dataAttribute)
                 int value;
                 if (sscanf(valueIndicator + 1, "%i", &value) != 1) goto exit_error;
                 dataAttribute->mmsValue = MmsValue_newBitString(-6);
+                if (dataAttribute->mmsValue == NULL) goto exit_error;
                 MmsValue_setBitStringFromIntegerBigEndian(dataAttribute->mmsValue, value);
             }
             break;
@@ -254,6 +256,9 @@ setValue(char* lineBuffer, DataAttribute* dataAttribute)
             break;
 
         }
+
+        if (dataAttribute->mmsValue == NULL)
+            goto exit_error;
     }
 
     return true;
@@ -379,10 +384,14 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                             terminateString(ldName, ')');
 
                             currentLD = LogicalDevice_createEx(nameString, model, ldName);
+                            if ((currentLD == NULL) || (currentLD->name == NULL) || (currentLD->ldName == NULL))
+                                goto exit_error;
                         }
                         else
                         {
                             currentLD = LogicalDevice_create(nameString, model);
+                            if ((currentLD == NULL) || (currentLD->name == NULL))
+                                goto exit_error;
                         }
                     }
                     else
@@ -400,6 +409,8 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         terminateString(nameString, ')');
 
                         currentLN = LogicalNode_create(nameString, currentLD);
+                        if ((currentLN == NULL) || (currentLN->name == NULL))
+                            goto exit_error;
                     }
                     else
                         goto exit_error;
@@ -422,11 +433,17 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
 
                         currentModelNode =
                             (ModelNode*)DataObject_create(nameString, (ModelNode*)currentLN, arrayElements);
+
+                        if ((currentModelNode == NULL) || (currentModelNode->name == NULL) ||
+                                (ModelNode_getChildCount(currentModelNode) != arrayElements))
+                            goto exit_error;
                     }
                     else if (StringUtils_startsWith((char*)lineBuffer, "DS"))
                     {
                         indendation = 4;
                         currentModelNode = NULL;
+                        currentGoCB = NULL;
+                        currentSMVCB = NULL;
 
                         if (sscanf((char*)lineBuffer, "DS(%129s)", nameString) != 1)
                         {
@@ -436,6 +453,8 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         terminateString(nameString, ')');
 
                         currentDataSet = DataSet_create(nameString, currentLN);
+                        if ((currentDataSet == NULL) || (currentDataSet->name == NULL))
+                            goto exit_error;
                     }
                     else if (StringUtils_startsWith((char*) lineBuffer, "RC"))
                     {
@@ -462,8 +481,13 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         if (strcmp(nameString3, "-") != 0)
                             dataSetName = nameString3;
 
-                        ReportControlBlock_create(nameString, currentLN, rptId,
+                        ReportControlBlock* reportControlBlock = ReportControlBlock_create(nameString, currentLN, rptId,
                                 (bool) isBuffered, dataSetName, confRef, trgOps, options, bufTm, intgPd);
+
+                        if ((reportControlBlock == NULL) || (reportControlBlock->name == NULL) ||
+                                ((rptId != NULL) && (reportControlBlock->rptId == NULL)) ||
+                                ((dataSetName != NULL) && (reportControlBlock->dataSetName == NULL)))
+                            goto exit_error;
                     }
                     else if (StringUtils_startsWith((char*) lineBuffer, "LC"))
                     {
@@ -485,7 +509,13 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         if (strcmp(nameString3, "-") != 0)
                             logRef = nameString3;
 
-                        LogControlBlock_create(nameString, currentLN, dataSet, logRef, trgOps, intgPd, logEna, withReasonCode);
+                        LogControlBlock* logControlBlock = LogControlBlock_create(nameString, currentLN, dataSet,
+                                logRef, trgOps, intgPd, logEna, withReasonCode);
+
+                        if ((logControlBlock == NULL) || (logControlBlock->name == NULL) ||
+                                ((dataSet != NULL) && (logControlBlock->dataSetName == NULL)) ||
+                                ((logRef != NULL) && (logControlBlock->logRef == NULL)))
+                            goto exit_error;
                     }
                     else if (StringUtils_startsWith((char*) lineBuffer, "LOG"))
                     {
@@ -496,7 +526,10 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         /* remove trailing ')' character */
                         strtok(nameString, ")");
 
-                        Log_create(nameString, currentLN);
+                        Log* log = Log_create(nameString, currentLN);
+
+                        if ((log == NULL) || (log->name == NULL))
+                            goto exit_error;
                     }
                     else if (StringUtils_startsWith((char*) lineBuffer, "GC"))
                     {
@@ -512,6 +545,13 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
 
                         currentGoCB = GSEControlBlock_create(nameString, currentLN, nameString2,
                                     nameString3, confRef, fixedOffs, minTime, maxTime);
+
+                        if ((currentGoCB == NULL) || (currentGoCB->name == NULL) ||
+                                ((strcmp(nameString2, "-") != 0) && (currentGoCB->appId == NULL)) ||
+                                ((strcmp(nameString3, "-") != 0) && (currentGoCB->dataSetName == NULL)))
+                            goto exit_error;
+
+                        currentSMVCB = NULL;
 
                         if (StringUtils_endsWith((char*) lineBuffer, "{"))
                         {
@@ -533,6 +573,13 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         if (matchedItems < 5) goto exit_error;
 
                         currentSMVCB = SVControlBlock_create(nameString, currentLN, nameString2, nameString3, confRev, smpMod, smpRate, optFlds, (bool) isUnicast);
+
+                        if ((currentSMVCB == NULL) || (currentSMVCB->name == NULL) ||
+                                (currentSMVCB->svId == NULL) ||
+                                ((strcmp(nameString3, "-") != 0) && (currentSMVCB->dataSetName == NULL)))
+                            goto exit_error;
+
+                        currentGoCB = NULL;
 
                         if (StringUtils_endsWith((char*) lineBuffer, "{"))
                         {
@@ -559,7 +606,8 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         if (matchedItems < 2)
                             goto exit_error;
 
-                        SettingGroupControlBlock_create(currentLN, actSG, numOfSGs);
+                        if (SettingGroupControlBlock_create(currentLN, actSG, numOfSGs) == NULL)
+                            goto exit_error;
                     }
 #endif /* (CONFIG_IEC61850_SETTING_GROUPS == 1) */
                     else
@@ -591,6 +639,10 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
 
                         currentModelNode = (ModelNode*) DataObject_create(nameString, currentModelNode, arrayElements);
 
+                        if ((currentModelNode == NULL) || (currentModelNode->name == NULL) ||
+                                (ModelNode_getChildCount(currentModelNode) != arrayElements))
+                            goto exit_error;
+
                         if (arrayElements > 0)
                         {
                             inArray = true;
@@ -599,7 +651,7 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                     }
                     else if (StringUtils_startsWith((char*) lineBuffer, "["))
                     {
-                        if (inArray == false)
+                        if ((inArray == false) || (currentArrayNode == NULL))
                         {
                             goto exit_error;
                         }
@@ -696,6 +748,10 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         DataAttribute* dataAttribute = DataAttribute_create(nameString, currentModelNode,
                                 (DataAttributeType) attributeType, (FunctionalConstraint) functionalConstraint, triggerOptions, arrayElements, sAddr);
 
+                        if ((dataAttribute == NULL) || (dataAttribute->name == NULL) ||
+                                (ModelNode_getChildCount((ModelNode*)dataAttribute) != arrayElements))
+                            goto exit_error;
+
                         if (arrayElements > 0)
                         {
                             inArray = true;
@@ -750,8 +806,15 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                                 indexVal = atoi(indexStr);
                             }
 
-                            DataSetEntry_create(currentDataSet, nameString, indexVal, componentVal);
+                            DataSetEntry* dataSetEntry = DataSetEntry_create(currentDataSet, nameString, indexVal, componentVal);
+
+                            if ((dataSetEntry == NULL) || (dataSetEntry->variableName == NULL) ||
+                                    ((strchr(nameString, '/') != NULL) && (dataSetEntry->logicalDeviceName == NULL)) ||
+                                    ((componentVal != NULL) && (dataSetEntry->componentName == NULL)))
+                                goto exit_error;
                         }
+                        else
+                            goto exit_error;
                     }
                     else if (StringUtils_startsWith((char*) lineBuffer, "PA"))
                     {
@@ -776,6 +839,9 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         PhyComAddress* dstAddress = PhyComAddress_create((uint8_t)vlanPrio, (uint16_t)vlanId,
                                                                          (uint16_t)appId, (uint8_t*)nameString2);
 
+                        if (dstAddress == NULL)
+                            goto exit_error;
+
                         if (currentGoCB)
                         {
                             GSEControlBlock_addPhyComAddress(currentGoCB, dstAddress);
@@ -794,17 +860,29 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
             {
                 if (StringUtils_startsWith((char*) lineBuffer, "MODEL{"))
                 {
+                    if (model != NULL)
+                        goto exit_error;
+
                     model = IedModel_create("");
+                    if ((model == NULL) || (model->name == NULL))
+                        goto exit_error;
+
                     stateInModel = true;
                     indendation = 1;
                 }
                 else if (StringUtils_startsWith((char*) lineBuffer, "MODEL("))
                 {
+                    if (model != NULL)
+                        goto exit_error;
+
                     if (sscanf((char*)lineBuffer, "MODEL(%129s)", nameString) != 1)
                         goto exit_error;
 
                     terminateString(nameString, ')');
                     model = IedModel_create(nameString);
+                    if ((model == NULL) || (model->name == NULL))
+                        goto exit_error;
+
                     stateInModel = true;
                     indendation = 1;
                 }
