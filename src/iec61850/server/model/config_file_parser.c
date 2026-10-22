@@ -426,6 +426,7 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                     else if (StringUtils_startsWith((char*)lineBuffer, "DS"))
                     {
                         indendation = 4;
+                        currentModelNode = NULL;
 
                         if (sscanf((char*)lineBuffer, "DS(%129s)", nameString) != 1)
                         {
@@ -515,6 +516,7 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         if (StringUtils_endsWith((char*) lineBuffer, "{"))
                         {
                             indendation = 4;
+                            currentModelNode = NULL;
                         }
                     }
                     else if (StringUtils_startsWith((char*) lineBuffer, "SMVC"))
@@ -535,6 +537,7 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         if (StringUtils_endsWith((char*) lineBuffer, "{"))
                         {
                             indendation = 4;
+                            currentModelNode = NULL;
                         }
                     }
 #if (CONFIG_IEC61850_SETTING_GROUPS == 1)
@@ -580,6 +583,10 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         if (matchedItems != 2) goto exit_error;
 
                         if ((arrayElements < 0) || (arrayElements > CONFIG_FILE_MAX_ARRAY_ELEMENTS))
+                            goto exit_error;
+
+                        if ((currentModelNode == NULL) ||
+                                (currentModelNode->modelType != DataObjectModelType))
                             goto exit_error;
 
                         currentModelNode = (ModelNode*) DataObject_create(nameString, currentModelNode, arrayElements);
@@ -679,6 +686,11 @@ ConfigFileParser_createModelFromConfigFile(FileHandle fileHandle)
                         }
 
                         if ((arrayElements < 0) || (arrayElements > CONFIG_FILE_MAX_ARRAY_ELEMENTS))
+                            goto exit_error;
+
+                        if ((currentModelNode == NULL) ||
+                                ((currentModelNode->modelType != DataObjectModelType) &&
+                                        (currentModelNode->modelType != DataAttributeModelType)))
                             goto exit_error;
 
                         DataAttribute* dataAttribute = DataAttribute_create(nameString, currentModelNode,
