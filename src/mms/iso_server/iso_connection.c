@@ -789,6 +789,15 @@ IsoConnection_close(IsoConnection self)
         }
 #else
         /* For single-threaded mode: close the socket before finalizing */
+
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+        if (self->tlsSocket)
+        {
+            TLSSocket_close(self->tlsSocket);
+            self->tlsSocket = NULL;
+        }
+#endif
+
         if (self->socket != NULL)
         {
             Socket_destroy(self->socket);
