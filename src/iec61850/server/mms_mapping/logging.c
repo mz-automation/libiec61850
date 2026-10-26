@@ -142,6 +142,11 @@ LogInstance_logEntryStart(LogInstance* self)
 
         uint64_t entryID = LogStorage_addEntry(logStorage, timestamp);
 
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+        if (entryID == 0)
+            Semaphore_post(self->lock);
+#endif
+
         return entryID;
     }
     else
