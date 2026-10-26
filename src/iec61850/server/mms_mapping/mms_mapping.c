@@ -4420,7 +4420,7 @@ variableListAccessHandler(void* parameter, MmsVariableListAccessType accessType,
                                 }
                             }
                         }
-                        else if (listType == MMS_VMD_SPECIFIC)
+                        else /* VMD scope and association-secific datasets */
                         {
                             if (rc->dataSet->logicalDeviceName == NULL)
                             {
@@ -4432,22 +4432,6 @@ variableListAccessHandler(void* parameter, MmsVariableListAccessType accessType,
                                     /* dataset is in use and cannot be deleted */
                                     allow = MMS_ERROR_SERVICE_OBJECT_CONSTRAINT_CONFLICT;
                                     break;
-                                }
-                            }
-                        }
-                        else if (listType == MMS_ASSOCIATION_SPECIFIC)
-                        {
-                            if (rc->dataSet->logicalDeviceName == NULL)
-                            {
-                                if (strcmp(rc->dataSet->name, listName) == 0)
-                                {
-                                    /* this is usually called when the connection is closed -> RCB has already been disabled by connection handler */
-
-                                    MmsMapping_freeDynamicallyCreatedDataSet(rc->dataSet);
-
-                                    /* cleanup dataset information in RCB instance */
-                                    rc->dataSet = NULL;
-                                    rc->isDynamicDataSet = false;
                                 }
                             }
                         }
