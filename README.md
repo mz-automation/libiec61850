@@ -93,6 +93,13 @@ Currently it comes with two different implementations of this interface:
 - mbedtls 2.28 LTS version, which supports TLS versions up to TLS 1.2
 - mbedtls 3.6.0 version, which supports TLS 1.2 and 1.3 only
 
+OpenSSL 3.5.7 integration is in progress. Place its SDK in
+`dependencies/OpenSSL-3.5.7-LTS`; the CMake build selects it only when
+`WITH_OPENSSL=ON` is specified. Merely placing the SDK there does not change
+the default mbedTLS selection. The OpenSSL MMS TLS adapter is not yet complete,
+so an OpenSSL-enabled build currently stops with an explicit configuration error.
+R-GOOSE and R-SMV remain mbedTLS-only.
+
 ### mbedtls 2.28
 
 1. Download, unpack, and copy mbedtls-2.28 into the `third_party/mbedtls` folder.

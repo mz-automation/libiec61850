@@ -141,11 +141,11 @@ endif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/third_party/sqlite/sqlite3.h)
 
 if(WITH_OPENSSL)
     file(GLOB OPENSSL_CANDIDATES
-        "${CMAKE_CURRENT_LIST_DIR}/third_party/openssl/OpenSSL-*"
-        "${CMAKE_CURRENT_LIST_DIR}/third_party/openssl/openssl-*")
+        "${CMAKE_CURRENT_LIST_DIR}/dependencies/OpenSSL-*"
+        "${CMAKE_CURRENT_LIST_DIR}/dependencies/openssl-*")
     list(LENGTH OPENSSL_CANDIDATES OPENSSL_CANDIDATE_COUNT)
     if(NOT OPENSSL_CANDIDATE_COUNT EQUAL 1)
-        message(FATAL_ERROR "WITH_OPENSSL requires exactly one OpenSSL 3.5.7 SDK under third_party/openssl/OpenSSL-* or openssl-*")
+        message(FATAL_ERROR "WITH_OPENSSL requires exactly one OpenSSL 3.5.7 SDK under dependencies/OpenSSL-* or openssl-*")
     endif()
     list(GET OPENSSL_CANDIDATES 0 OPENSSL_DIR)
     if(NOT EXISTS "${OPENSSL_DIR}/include/openssl/ssl.h")
@@ -179,6 +179,10 @@ endif()
 if(WITH_MBEDTLS OR WITH_MBEDTLS3 OR WITH_OPENSSL)
 
 add_definitions(-DCONFIG_MMS_SUPPORT_TLS=1)
+
+endif()
+
+if(WITH_MBEDTLS OR WITH_MBEDTLS3)
 
 if (CONFIG_IEC61850_R_GOOSE)
 set(BUILD_R_GOOSE_EXAMPLES 1)

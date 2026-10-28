@@ -3,3 +3,5 @@ build/
 third_party/mbedtls
 third_party/winpcap
 third_party/sqlite
+dependencies/OpenSSL-*/
+dependencies/openssl-*/
