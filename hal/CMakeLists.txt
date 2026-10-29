@@ -177,11 +177,20 @@ ENDIF()
 list (APPEND libhal_SRCS ${tls_SRCS})
 endif(WITH_MBEDTLS3)
 
+if(WITH_OPENSSL)
+    list(APPEND libhal_SRCS ${CMAKE_CURRENT_LIST_DIR}/tls/openssl/tls_openssl.c)
+endif()
+
 add_library (hal STATIC ${libhal_SRCS})
 
 add_library (hal-shared STATIC ${libhal_SRCS})
 
 target_compile_definitions(hal-shared PRIVATE EXPORT_FUNCTIONS_FOR_DLL)
+
+if(WITH_OPENSSL)
+    target_link_libraries(hal OpenSSL::SSL OpenSSL::Crypto)
+    target_link_libraries(hal-shared OpenSSL::SSL OpenSSL::Crypto)
+endif()
 
 SET_TARGET_PROPERTIES(hal-shared PROPERTIES
   COMPILE_FLAGS "-fPIC"
