@@ -507,15 +507,30 @@ isTimeValidationError(int error)
 }
 
 static bool
+crlAppliesToCertificate(X509_CRL* crl, X509* cert)
+{
+    return (X509_NAME_cmp(X509_CRL_get_issuer(crl), X509_get_issuer_name(cert)) == 0);
+}
+
+static bool
 crlAvailableForCertificate(TLSConfiguration config, X509* cert)
 {
-    (void)cert;
-
     if (config->configMutex)
         Semaphore_wait(config->configMutex);
 
     LinkedList elem = LinkedList_getNext(config->crls);
-    bool available = (elem != NULL);
+    bool available = false;
+
+    while (elem)
+    {
+        X509_CRL* crl = (X509_CRL*)LinkedList_getData(elem);
+        if (crlAppliesToCertificate(crl, cert))
+        {
+            available = true;
+            break;
+        }
+        elem = LinkedList_getNext(elem);
+    }
 
     if (config->configMutex)
         Semaphore_post(config->configMutex);
@@ -536,6 +551,11 @@ certificateIsRevoked(TLSConfiguration config, X509* cert)
     while (elem)
     {
         X509_CRL* crl = (X509_CRL*)LinkedList_getData(elem);
+        if (crlAppliesToCertificate(crl, cert) == false)
+        {
+            elem = LinkedList_getNext(elem);
+            continue;
+        }
         X509_REVOKED* revoked = NULL;
 
         if (X509_CRL_get0_by_cert(crl, &revoked, cert) == 1)
@@ -593,7 +613,7 @@ crlHasTimeProblem(X509_CRL* crl, int* error)
 }
 
 static int
-getCRLTimeError(TLSConfiguration config)
+getCRLTimeError(TLSConfiguration config, X509* cert)
 {
     int result = X509_V_OK;
 
@@ -607,7 +627,7 @@ getCRLTimeError(TLSConfiguration config)
         X509_CRL* crl = (X509_CRL*)LinkedList_getData(elem);
         int error = X509_V_OK;
 
-        if (crlHasTimeProblem(crl, &error))
+        if (crlAppliesToCertificate(crl, cert) && crlHasTimeProblem(crl, &error))
         {
             result = error;
             break;
@@ -639,7 +659,7 @@ verifyPeerCertificateWithStore(TLSSocket socket, X509* peerCert)
     X509_STORE_CTX* storeCtx = X509_STORE_CTX_new();
 
     if (storeCtx == NULL)
-        return X509_V_OK;
+        return X509_V_ERR_UNSPECIFIED;
 
     int error = X509_V_OK;
 
@@ -653,6 +673,8 @@ verifyPeerCertificateWithStore(TLSSocket socket, X509* peerCert)
         if (X509_verify_cert(storeCtx) != 1)
             error = X509_STORE_CTX_get_error(storeCtx);
     }
+    else
+        error = X509_V_ERR_UNSPECIFIED;
 
     if (socket->tlsConfig->configMutex)
         Semaphore_post(socket->tlsConfig->configMutex);
@@ -1838,6 +1860,7 @@ runHandshake(TLSSocket self)
 
     do
     {
+        ERR_clear_error();
         ret = SSL_do_handshake(self->ssl);
 
         if (ret == 1)
@@ -2067,7 +2090,7 @@ revalidatePeerCertificate(TLSSocket self)
         return false;
     }
 
-    int crlTimeError = getCRLTimeError(self->tlsConfig);
+    int crlTimeError = getCRLTimeError(self->tlsConfig, peerCertificate);
 
     if (crlTimeError != X509_V_OK)
     {
@@ -2252,6 +2275,8 @@ TLSSocket_read(TLSSocket self, uint8_t* buf, int size)
     if (startRenegotiationIfRequired(self) == false)
         return -1;
 
+    /* Another connection on this thread may have left errors in OpenSSL's queue. */
+    ERR_clear_error();
     int ret = SSL_read(self->ssl, buf, size);
 
 
@@ -2288,6 +2313,7 @@ TLSSocket_write(TLSSocket self, uint8_t* buf, int size)
 
     while (len < size)
     {
+        ERR_clear_error();
         int ret = SSL_write(self->ssl, buf + len, size - len);
 
 
