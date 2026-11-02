@@ -194,23 +194,24 @@ definitions:
           - libiec61850-tests/test-results/**
 
     - step: &external-openssl-357-tests
-        name: Run shared TLS tests with OpenSSL 3.5.7
+        name: Run native, TLS and SQLite tests with OpenSSL 3.5.7
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates perl
           - git clone --branch LIB61850-667-openssl-ci-runner --single-branch git@bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
           - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" openssl-3.5.7
+          - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" sqlite
           - |
             set +e
-            WITH_OPENSSL=ON TEST_PROFILE=tls TEST_CONFIGURATION=openssl-3.5.7 BUILD_DIR="$BITBUCKET_CLONE_DIR/build-openssl-3.5.7" RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/openssl-3.5.7" LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" libiec61850-tests/scripts/run-native-tests.sh
+            WITH_OPENSSL=ON TEST_PROFILE=all TEST_CONFIGURATION=openssl-3.5.7 BUILD_DIR="$BITBUCKET_CLONE_DIR/build-openssl-3.5.7" RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/openssl-3.5.7" LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" libiec61850-tests/scripts/run-native-tests.sh
             test_status=$?
             dependency_version=$("$BITBUCKET_CLONE_DIR/dependencies/OpenSSL-3.5.7-LTS/bin/openssl" version)
             python3 libiec61850-tests/scripts/publish_test_insights.py \
               --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/openssl-3.5.7" \
               --report-id "libiec61850-tests-openssl-357" \
-              --title "TLS tests (OpenSSL 3.5.7)" \
-              --configuration "TLS-specific test suites" \
+              --title "Native, TLS and SQLite tests (OpenSSL 3.5.7)" \
+              --configuration "Native, TLS and SQLite test suites" \
               --dependency "$dependency_version" \
               --test-exit-code "$test_status"
             insights_status=$?
