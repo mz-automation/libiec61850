@@ -75,6 +75,13 @@ typedef struct TLSVersionedCache
 
 struct TLSCacheAccessor;
 
+typedef enum
+{
+    TLS_HANDSHAKE_FAILED = -1,
+    TLS_HANDSHAKE_PENDING = 0,
+    TLS_HANDSHAKE_COMPLETE = 1
+} TLSHandshakeState;
+
 struct sTLSConfiguration
 {
     mbedtls_entropy_context entropy;
@@ -104,6 +111,7 @@ struct sTLSConfiguration
     bool chainValidation;
     bool allowOnlyKnownCertificates;
     bool timeValidation;
+    uint32_t handshakeTimeoutInMs;
 
     /* TLS session renegotiation interval in milliseconds */
     int renegotiationTimeInMs;
@@ -145,6 +153,8 @@ struct sTLSSocket
 {
     mbedtls_ssl_context ssl;
     Socket socket;
+    TLSHandshakeState initialHandshakeState;
+    uint64_t initialHandshakeDeadline;
     mbedtls_ssl_config conf;
     TLSConfiguration tlsConfig;
     bool storePeerCert;
@@ -892,6 +902,7 @@ TLSConfiguration_create()
         /* Allow legacy renegotiation to support client-initiated renegotiation */
         mbedtls_ssl_conf_legacy_renegotiation(&(self->conf), MBEDTLS_SSL_LEGACY_ALLOW_RENEGOTIATION);
 
+        self->handshakeTimeoutInMs = 10000;
         self->minVersion = TLS_VERSION_TLS_1_2;
         self->maxVersion = TLS_VERSION_NOT_SELECTED;
         self->minKeyLengthInBits = 1024;
@@ -1249,6 +1260,16 @@ TLSConfiguration_resetCRL(TLSConfiguration self)
 }
 
 void
+TLSConfiguration_setHandshakeTimeout(TLSConfiguration self, uint32_t timeoutInMs)
+{
+    if (self->configMutex)
+        Semaphore_wait(self->configMutex);
+    self->handshakeTimeoutInMs = timeoutInMs ? timeoutInMs : 10000;
+    if (self->configMutex)
+        Semaphore_post(self->configMutex);
+}
+
+void
 TLSConfiguration_setRenegotiationTime(TLSConfiguration self, int timeInMs)
 {
     self->renegotiationTimeInMs = timeInMs;
@@ -1478,6 +1499,11 @@ createSecurityEvents(TLSConfiguration config, int ret, uint32_t flags, TLSSocket
     }
     break;
 
+    case MBEDTLS_ERR_SSL_TIMEOUT:
+        raiseSecurityEvent(config, TLS_SEC_EVT_INCIDENT, TLS_EVENT_CODE_ALM_HANDSHAKE_FAILED_UNKNOWN_REASON,
+                           "Alarm: handshake timed out", socket);
+        break;
+
     default:
         raiseSecurityEvent(config, TLS_SEC_EVT_INCIDENT, TLS_EVENT_CODE_ALM_HANDSHAKE_FAILED_UNKNOWN_REASON,
                            "Alarm: handshake failed for unknown reason", socket);
@@ -1579,6 +1605,7 @@ TLSSocket_create(Socket socket, TLSConfiguration configuration, bool storeClient
     if (self)
     {
         self->socket = socket;
+        self->initialHandshakeState = TLS_HANDSHAKE_PENDING;
         self->tlsConfig = configuration;
         self->storePeerCert = storeClientCert;
         self->peerCert = NULL;
@@ -1716,97 +1743,107 @@ TLSSocket_create(Socket socket, TLSConfiguration configuration, bool storeClient
         /* disable host name verification */
         mbedtls_ssl_set_hostname(&(self->ssl), NULL);
 
-        while ((ret = mbedtls_ssl_handshake(&(self->ssl))) != 0)
-        {
-            if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE)
-            {
-                DEBUG_PRINT("TLS", "handshake failed - mbedtls_ssl_handshake returned -0x%x\n", -ret);
-
-                uint32_t flags = mbedtls_ssl_get_verify_result(&(self->ssl));
-
-                if (self->versionMismatchDetected == false)
-                {
-                    createSecurityEvents(configuration, ret, flags, self);
-                }
-
-                mbedtls_ssl_free(&(self->ssl));
-
-                if (self->peerCert)
-                {
-                    GLOBAL_FREEMEM(self->peerCert);
-                }
-
-                tlsCacheAccessorDestroy(self->cacheAccessor);
-                GLOBAL_FREEMEM(self);
-
-                return NULL;
-            }
-        }
-
-        if (self->versionMismatchDetected)
-        {
-            DEBUG_PRINT("TLS", "Handshake flagged TLS version mismatch after completion\n");
-            mbedtls_ssl_free(&(self->ssl));
-            if (self->peerCert)
-                GLOBAL_FREEMEM(self->peerCert);
-
-            tlsCacheAccessorDestroy(self->cacheAccessor);
-            GLOBAL_FREEMEM(self);
-            return NULL;
-        }
-
-        if (configuration->useSessionResumption)
-        {
-            if (mbedtls_ssl_conf_get_endpoint(&(configuration->conf)) == MBEDTLS_SSL_IS_CLIENT)
-            {
-                if (configuration->configMutex)
-                    Semaphore_wait(configuration->configMutex);
-
-                if (configuration->savedSession == NULL)
-                {
-                    configuration->savedSession = (mbedtls_ssl_session*)GLOBAL_CALLOC(1, sizeof(mbedtls_ssl_session));
-                }
-
-                if (configuration->savedSession)
-                {
-                    if (configuration->savedSessionTime == 0)
-                    {
-                        ret = mbedtls_ssl_get_session(&(self->ssl), configuration->savedSession);
-
-                        if (ret != 0)
-                        {
-                            DEBUG_PRINT("TLS", "mbedtls_ssl_get_session returned %d\n", ret);
-                        }
-                        else
-                        {
-                            configuration->savedSessionTime = Hal_getMonotonicTimeInMs();
-                            /* Save the TLS version of this session */
-                            configuration->savedSessionVersion = getTLSVersion(&(self->ssl));
-                        }
-                    }
-                }
-
-                if (configuration->configMutex)
-                    Semaphore_post(configuration->configMutex);
-            }
-        }
-
-        self->lastRenegotiationTime = Hal_getMonotonicTimeInMs();
-        self->lastActivityTime = self->lastRenegotiationTime;
-
-        /* create event that TLS session is established */
-        {
-            char msg[256];
-
-            const char* cipherSuite = mbedtls_ssl_get_ciphersuite(&(self->ssl));
-
-            snprintf(msg, 255, "Info: Session established with cipher suite %s", cipherSuite);
-
-            raiseSecurityEvent(configuration, TLS_SEC_EVT_INFO, TLS_EVENT_CODE_INF_SESSION_ESTABLISHED, msg, self);
-        }
+        uint64_t now = Hal_getMonotonicTimeInMs();
+        if (configuration->configMutex)
+            Semaphore_wait(configuration->configMutex);
+        self->initialHandshakeDeadline = now + configuration->handshakeTimeoutInMs;
+        if (configuration->configMutex)
+            Semaphore_post(configuration->configMutex);
     }
 
     return self;
+}
+
+static void
+completeInitialHandshake(TLSSocket self)
+{
+    TLSConfiguration configuration = self->tlsConfig;
+    int ret;
+
+    self->initialHandshakeState = TLS_HANDSHAKE_COMPLETE;
+    if (configuration->useSessionResumption)
+    {
+        if (mbedtls_ssl_conf_get_endpoint(&(configuration->conf)) == MBEDTLS_SSL_IS_CLIENT)
+        {
+            if (configuration->configMutex)
+                Semaphore_wait(configuration->configMutex);
+
+            if (configuration->savedSession == NULL)
+            {
+                configuration->savedSession = (mbedtls_ssl_session*)GLOBAL_CALLOC(1, sizeof(mbedtls_ssl_session));
+            }
+
+            if (configuration->savedSession)
+            {
+                if (configuration->savedSessionTime == 0)
+                {
+                    ret = mbedtls_ssl_get_session(&(self->ssl), configuration->savedSession);
+
+                    if (ret != 0)
+                    {
+                        DEBUG_PRINT("TLS", "mbedtls_ssl_get_session returned %d\n", ret);
+                    }
+                    else
+                    {
+                        configuration->savedSessionTime = Hal_getMonotonicTimeInMs();
+                        /* Save the TLS version of this session */
+                        configuration->savedSessionVersion = getTLSVersion(&(self->ssl));
+                    }
+                }
+            }
+
+            if (configuration->configMutex)
+                Semaphore_post(configuration->configMutex);
+        }
+    }
+
+    self->lastRenegotiationTime = Hal_getMonotonicTimeInMs();
+    self->lastActivityTime = self->lastRenegotiationTime;
+
+    /* create event that TLS session is established */
+    {
+        char msg[256];
+
+        const char* cipherSuite = mbedtls_ssl_get_ciphersuite(&(self->ssl));
+
+        snprintf(msg, 255, "Info: Session established with cipher suite %s", cipherSuite);
+
+        raiseSecurityEvent(configuration, TLS_SEC_EVT_INFO, TLS_EVENT_CODE_INF_SESSION_ESTABLISHED, msg, self);
+    }
+}
+
+static TLSHandshakeState
+progressInitialHandshake(TLSSocket self)
+{
+    if (self->initialHandshakeState != TLS_HANDSHAKE_PENDING)
+        return self->initialHandshakeState;
+
+    int ret;
+    if (Hal_getMonotonicTimeInMs() >= self->initialHandshakeDeadline)
+        ret = MBEDTLS_ERR_SSL_TIMEOUT;
+    else
+    {
+        ret = mbedtls_ssl_handshake(&(self->ssl));
+        if (Hal_getMonotonicTimeInMs() >= self->initialHandshakeDeadline)
+            ret = MBEDTLS_ERR_SSL_TIMEOUT;
+    }
+
+    if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE ||
+        ret == MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS || ret == MBEDTLS_ERR_SSL_CRYPTO_IN_PROGRESS)
+    {
+        return TLS_HANDSHAKE_PENDING;
+    }
+
+    if (ret != 0 || self->versionMismatchDetected)
+    {
+        self->initialHandshakeState = TLS_HANDSHAKE_FAILED;
+        if (!self->versionMismatchDetected)
+            createSecurityEvents(self->tlsConfig, ret, mbedtls_ssl_get_verify_result(&(self->ssl)), self);
+        return TLS_HANDSHAKE_FAILED;
+    }
+
+    completeInitialHandshake(self);
+    return TLS_HANDSHAKE_COMPLETE;
 }
 
 uint8_t*
@@ -1821,6 +1858,9 @@ TLSSocket_getPeerCertificate(TLSSocket self, int* certSize)
 bool
 TLSSocket_performHandshake(TLSSocket self)
 {
+    if (self->initialHandshakeState != TLS_HANDSHAKE_COMPLETE)
+        return progressInitialHandshake(self) != TLS_HANDSHAKE_FAILED;
+
     int ret = mbedtls_ssl_renegotiate(&(self->ssl));
 
     if (ret == 0 || ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE ||
@@ -1910,6 +1950,9 @@ startRenegotiationIfRequired(TLSSocket self)
 bool
 TLSSocket_tick(TLSSocket self)
 {
+    if (self->initialHandshakeState != TLS_HANDSHAKE_COMPLETE)
+        return progressInitialHandshake(self) != TLS_HANDSHAKE_FAILED;
+
     checkForCRLUpdate(self);
 
     /* Only initiate a new renegotiation when the connection is truly idle:
@@ -1932,6 +1975,10 @@ TLSSocket_tick(TLSSocket self)
 int
 TLSSocket_read(TLSSocket self, uint8_t* buf, int size)
 {
+    TLSHandshakeState initialState = progressInitialHandshake(self);
+    if (initialState != TLS_HANDSHAKE_COMPLETE)
+        return initialState == TLS_HANDSHAKE_FAILED ? -1 : 0;
+
     if (self->handshakeInProgress) {
         /* Avoid reading data while handshake is in progress */
         return 0;
@@ -2023,6 +2070,10 @@ TLSSocket_read(TLSSocket self, uint8_t* buf, int size)
 int
 TLSSocket_write(TLSSocket self, uint8_t* buf, int size)
 {
+    TLSHandshakeState initialState = progressInitialHandshake(self);
+    if (initialState != TLS_HANDSHAKE_COMPLETE)
+        return initialState == TLS_HANDSHAKE_FAILED ? -1 : 0;
+
     int len = 0;
 
     if (self->handshakeInProgress) {
@@ -2069,18 +2120,21 @@ TLSSocket_write(TLSSocket self, uint8_t* buf, int size)
 void
 TLSSocket_close(TLSSocket self)
 {
-    int ret;
-
-    while ((ret = mbedtls_ssl_close_notify(&(self->ssl))) < 0)
+    if (self->initialHandshakeState == TLS_HANDSHAKE_COMPLETE)
     {
-        if ((ret != MBEDTLS_ERR_SSL_WANT_READ) && (ret != MBEDTLS_ERR_SSL_WANT_WRITE))
-        {
-            DEBUG_PRINT("TLS", "mbedtls_ssl_close_notify returned -0x%x\n", -ret);
-            break;
-        }
-    }
+        int ret;
 
-    Thread_sleep(10);
+        while ((ret = mbedtls_ssl_close_notify(&(self->ssl))) < 0)
+        {
+            if ((ret != MBEDTLS_ERR_SSL_WANT_READ) && (ret != MBEDTLS_ERR_SSL_WANT_WRITE))
+            {
+                DEBUG_PRINT("TLS", "mbedtls_ssl_close_notify returned -0x%x\n", -ret);
+                break;
+            }
+        }
+
+        Thread_sleep(10);
+    }
 
     mbedtls_ssl_free(&(self->ssl));
 

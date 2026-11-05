@@ -300,6 +300,19 @@ PAL_API void
 TLSConfiguration_setRenegotiationTime(TLSConfiguration self, int timeInMs);
 
 /**
+ * \brief Set the maximum duration of an initial TLS handshake.
+ *
+ * The default is 10000 milliseconds. A value of zero restores the default.
+ * The setting applies to subsequently created TLS sockets. MMS clients also
+ * enforce the remaining connection timeout when it expires sooner.
+ * This setting is independent of the session renegotiation timeout.
+ *
+ * \param timeoutInMs maximum initial handshake duration in milliseconds
+ */
+PAL_API void
+TLSConfiguration_setHandshakeTimeout(TLSConfiguration self, uint32_t timeoutInMs);
+
+/**
  * \brief Set the maximum time allowed for TLS session renegotiation.
  *
  * When the renegotiation handshake does not complete within the configured

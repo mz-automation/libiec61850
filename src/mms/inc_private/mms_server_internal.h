@@ -203,6 +203,7 @@ struct sMmsServer
 };
 
 struct sMmsServerConnection {
+    bool connectionIndicationSent;
     int maxServOutstandingCalling;
     int maxServOutstandingCalled;
     int dataStructureNestingLevel;
