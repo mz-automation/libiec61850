@@ -1,3 +1,10 @@
+Changes to version 1.6.3
+------------------------
+
+Bug and Vulnerability fixes:
+
+- ASN.1: fixed Unsigned32 constraints rejecting values above INT32_MAX on platforms with a 32-bit long (LIB61850-673)(#622)
+
 Changes to version 1.6.2
 ------------------------
 
@@ -1002,5 +1009,4 @@ Changes to version 0.1.1
 -------------------------
 - a template project and makefile to simplify getting started with the library.
 - New implementation of the model generator tool that now contains its own SCL file parser.
-
 
