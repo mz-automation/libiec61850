@@ -149,6 +149,21 @@ BerDecoder_decodeString(uint8_t* buffer, int strlen, int bufPos, int maxBufPos)
 uint32_t
 BerDecoder_decodeUint32(uint8_t* buffer, int intLen, int bufPos)
 {
+    if ((buffer == NULL) || (bufPos < 0) || (intLen <= 0) || (intLen > 5))
+        return 0;
+
+    if (buffer[bufPos] & 0x80)
+        return 0;
+
+    if (intLen == 5)
+    {
+        if (buffer[bufPos] != 0)
+            return 0;
+
+        bufPos++;
+        intLen--;
+    }
+
     uint32_t value = 0;
 
     int i;
@@ -156,9 +171,6 @@ BerDecoder_decodeUint32(uint8_t* buffer, int intLen, int bufPos)
     {
         value <<= 8;
         value += buffer[bufPos + i];
-
-        if (i == 3)
-            break; /* only accept up to 4 bytes for uint32 */
     }
 
     return value;
