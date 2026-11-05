@@ -220,6 +220,68 @@ definitions:
         artifacts:
           - libiec61850-tests/test-results/**
 
+    - step: &threading-multi-tests
+        name: Native tests (multi-threaded server)
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git python3
+          - git clone --branch v1.6 --single-branch git@bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/run-native-tests.sh
+          - |
+            set +e
+            TEST_PROFILE=threading-multi \
+              TEST_CONFIGURATION=multi-threaded \
+              CONFIG_MMS_SINGLE_THREADED=OFF \
+              CONFIG_MMS_THREADLESS_STACK=OFF \
+              BUILD_DIR="$BITBUCKET_CLONE_DIR/build-threading-multi" \
+              RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-multi" \
+              LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" \
+              libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-multi" \
+              --report-id "libiec61850-tests-threading-multi" \
+              --title "Native tests (multi-threaded server)" \
+              --configuration "CONFIG_MMS_SINGLE_THREADED=OFF, CONFIG_MMS_THREADLESS_STACK=OFF" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/threading-multi/**
+
+    - step: &threading-threadless-tests
+        name: Native tests (optimized threadless stack)
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git python3
+          - git clone --branch v1.6 --single-branch git@bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/run-native-tests.sh
+          - |
+            set +e
+            TEST_PROFILE=threading-threadless \
+              TEST_CONFIGURATION=threadless-stack \
+              CONFIG_MMS_SINGLE_THREADED=ON \
+              CONFIG_MMS_THREADLESS_STACK=ON \
+              BUILD_DIR="$BITBUCKET_CLONE_DIR/build-threading-threadless" \
+              RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-threadless" \
+              LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" \
+              libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-threadless" \
+              --report-id "libiec61850-tests-threading-threadless" \
+              --title "Native tests (optimized threadless stack)" \
+              --configuration "CONFIG_MMS_SINGLE_THREADED=ON, CONFIG_MMS_THREADLESS_STACK=ON" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/threading-threadless/**
+
     - step: &native-coverage
         name: Generate native C coverage report
         script:
@@ -344,6 +406,8 @@ pipelines:                 # More info here: https://confluence.atlassian.com/bi
     v1.6_develop:
       - parallel:
           - step: *build-test-sonarcloud
+          - step: *threading-multi-tests
+          - step: *threading-threadless-tests
           - step: *external-mbedtls-228-tests
           - step: *external-mbedtls-36-tests
           - step: *external-sqlite-tests
@@ -354,6 +418,8 @@ pipelines:                 # More info here: https://confluence.atlassian.com/bi
     '**':
       - parallel:
           - step: *build-test-sonarcloud
+          - step: *threading-multi-tests
+          - step: *threading-threadless-tests
           - step: *external-mbedtls-228-tests
           - step: *external-mbedtls-36-tests
           - step: *external-sqlite-tests
@@ -361,6 +427,10 @@ pipelines:                 # More info here: https://confluence.atlassian.com/bi
           - step: *native-asan
           - step: *dotnet-wrapper-tests
   custom:
+    threading-multi:
+      - step: *threading-multi-tests
+    threading-threadless:
+      - step: *threading-threadless-tests
     compare-model-generators:
       - step: *java-model-gen
       - step: *dotnet-model-gen-compare
