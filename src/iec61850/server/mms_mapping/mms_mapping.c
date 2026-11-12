@@ -4421,6 +4421,11 @@ variableListAccessHandler(void* parameter, MmsVariableListAccessType accessType,
                                             break;
                                         }
                                     }
+                                    else
+                                    {
+                                        allow = MMS_ERROR_DEFINITION_OTHER;
+                                        break;
+                                    }     
 
                                 }
                             }
@@ -4477,7 +4482,11 @@ variableListAccessHandler(void* parameter, MmsVariableListAccessType accessType,
                                         }
 
                                     }
-                                  
+                                    else
+                                    {
+                                        allow = MMS_ERROR_DEFINITION_OTHER;
+                                        break;
+                                    }                                  
                                 }
                             }
                         }
