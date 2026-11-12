@@ -4406,17 +4406,27 @@ variableListAccessHandler(void* parameter, MmsVariableListAccessType accessType,
                             {
                                 if (strcmp(rc->dataSet->name, listName) == 0)
                                 {
-                                    if (strcmp(rc->dataSet->logicalDeviceName,
-                                               MmsDomain_getName(domain) + strlen(self->model->name)) == 0)
+                                    LogicalDevice* dataSetLogicalDevice = IedModel_getDevice(self->model, MmsDomain_getName(domain));
+
+                                    if (dataSetLogicalDevice != NULL)
                                     {
+                                        if (strcmp(rc->dataSet->logicalDeviceName, dataSetLogicalDevice->name) == 0)
+                                        {
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
-                                        Semaphore_post(rc->rcbValuesLock);
+                                            Semaphore_post(rc->rcbValuesLock);
 #endif
 
-                                        /* dataset is in use and cannot be deleted */
-                                        allow = MMS_ERROR_SERVICE_OBJECT_CONSTRAINT_CONFLICT;
-                                        break;
+                                            /* dataset is in use and cannot be deleted */
+                                            allow = MMS_ERROR_SERVICE_OBJECT_CONSTRAINT_CONFLICT;
+                                            break;
+                                        }
                                     }
+                                    else
+                                    {
+                                        allow = MMS_ERROR_DEFINITION_OTHER;
+                                        break;
+                                    }     
+
                                 }
                             }
                         }
@@ -4461,12 +4471,22 @@ variableListAccessHandler(void* parameter, MmsVariableListAccessType accessType,
                             {
                                 if (strcmp(lc->dataSet->name, listName) == 0)
                                 {
-                                    if (strcmp(lc->dataSet->logicalDeviceName,
-                                               MmsDomain_getName(domain) + strlen(self->model->name)) == 0)
+                                    LogicalDevice* dataSetLogicalDevice =
+                                        IedModel_getDevice(self->model, MmsDomain_getName(domain));
+                                    if (dataSetLogicalDevice != NULL)
                                     {
-                                        allow = MMS_ERROR_SERVICE_OBJECT_CONSTRAINT_CONFLICT;
-                                        break;
+                                        if (strcmp(lc->dataSet->logicalDeviceName, dataSetLogicalDevice->name) == 0)
+                                        {
+                                            allow = MMS_ERROR_SERVICE_OBJECT_CONSTRAINT_CONFLICT;
+                                            break;
+                                        }
+
                                     }
+                                    else
+                                    {
+                                        allow = MMS_ERROR_DEFINITION_OTHER;
+                                        break;
+                                    }                                  
                                 }
                             }
                         }
