@@ -1262,9 +1262,9 @@ RSession_sendMessage(RSession self, RSessionProtocol_SPDU_ID spduId, bool simula
 void
 RSession_setBufferSize(RSession self, uint16_t bufferSize)
 {
-    if (self->payloadBuffer)
+    if (self->sendBuffer || self->payloadBuffer)
     {
-        /* size cannot be changed while a payload buffer is allocated */
+        /* size cannot be changed while buffers are allocated */
         return;
     }
 
