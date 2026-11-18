@@ -5,6 +5,7 @@
 #include <asn_internal.h>
 #include <ber_tlv_length.h>
 #include <ber_tlv_tag.h>
+#include <limits.h>
 
 ssize_t
 ber_fetch_length(int _is_constructed, const void *bufptr, size_t size,
@@ -23,7 +24,10 @@ ber_fetch_length(int _is_constructed, const void *bufptr, size_t size,
 		*len_r = oct;	/* & 0x7F */
 		return 1;
 	} else {
-		ber_tlv_len_t len;
+		const size_t len_bits = sizeof(ber_tlv_len_t) * CHAR_BIT;
+		const uintmax_t max_len =
+			(((uintmax_t)1 << (len_bits - 1)) - 1) - 1024;
+		uintmax_t len;
 		size_t skipped;
 
 		if(_is_constructed && oct == 0x80) {
@@ -39,33 +43,20 @@ ber_fetch_length(int _is_constructed, const void *bufptr, size_t size,
 		oct &= 0x7F;	/* Leave only the 7 LS bits */
 		for(len = 0, buf++, skipped = 1;
 			oct && (++skipped <= size); buf++, oct--) {
+			uint8_t next = *buf;
 
-			len = (len << 8) | *buf;
-			if(len < 0
-			|| (len >> ((8 * sizeof(len)) - 8) && oct > 1)) {
+			if(len > (max_len - next) / 256) {
 				/*
 				 * Too large length value.
 				 */
 				return -1;
 			}
+
+			len = (len * 256) + next;
 		}
 
 		if(oct == 0) {
-			ber_tlv_len_t lenplusepsilon = (size_t)len + 1024;
-			/*
-			 * Here length may be very close or equal to 2G.
-			 * However, the arithmetics used in some decoders
-			 * may add some (small) quantities to the length,
-			 * to check the resulting value against some limits.
-			 * This may result in integer wrap-around, which
-			 * we try to avoid by checking it earlier here.
-			 */
-			if(lenplusepsilon < 0) {
-				/* Too large length value */
-				return -1;
-			}
-
-			*len_r = len;
+			*len_r = (ber_tlv_len_t)len;
 			return skipped;
 		}
 
