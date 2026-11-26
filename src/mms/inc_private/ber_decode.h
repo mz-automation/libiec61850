@@ -1,7 +1,7 @@
 /*
  *  ber_decode.h
  *
- *  Copyright 2013-2018 Michael Zillgith
+ *  Copyright 2013-2026 Michael Zillgith
  *
  *  This file is part of libIEC61850.
  *
@@ -49,6 +49,10 @@ LIB61850_INTERNAL char*
 BerDecoder_decodeString(uint8_t* buffer, int strlen, int bufPos, int maxBufPos);
 
 /**
+ * \brief Decode a non-negative BER INTEGER in the uint32 range
+ *
+ * \return the unsigned integer value or 0 in case of any decoding error
+ *
  * \note Caller must validate that the length of the uint32 value does not exceed the buffer size.
  */
 LIB61850_INTERNAL uint32_t

@@ -291,25 +291,48 @@ mmsServer_isComponentAccess(AlternateAccess_t* alternateAccess)
 bool
 mmsServer_isAccessToArrayComponent(AlternateAccess_t* alternateAccess)
 {
+    struct AlternateAccess__Member* member;
+    AlternateAccessSelection_t* selection;
+    AlternateAccess_t* nestedAlternateAccess;
+
     if (alternateAccess == NULL)
         return false;
 
-    if (alternateAccess->list.count == 0)
+    if ((alternateAccess->list.count == 0) || (alternateAccess->list.array == NULL) ||
+            (alternateAccess->list.array[0] == NULL))
         return false;
 
-    if (alternateAccess->list.array[0]->choice.unnamed->choice.selectAlternateAccess.alternateAccess != NULL)
-    {
-        if (alternateAccess->list.array[0]->choice.unnamed->
-                choice.selectAlternateAccess.alternateAccess->list.array[0]->choice.unnamed->choice.selectAlternateAccess.accessSelection.present ==
-                        AlternateAccessSelection__selectAlternateAccess__accessSelection_PR_component)
-        {
-            return true;
-        }
-        else
-            return false;
-    }
-    else
+    member = alternateAccess->list.array[0];
+
+    if ((member->present != AlternateAccess__Member_PR_unnamed) || (member->choice.unnamed == NULL))
         return false;
+
+    selection = member->choice.unnamed;
+
+    if (selection->present != AlternateAccessSelection_PR_selectAlternateAccess)
+        return false;
+
+    nestedAlternateAccess = selection->choice.selectAlternateAccess.alternateAccess;
+
+    if ((nestedAlternateAccess == NULL) || (nestedAlternateAccess->list.count == 0) ||
+            (nestedAlternateAccess->list.array == NULL) || (nestedAlternateAccess->list.array[0] == NULL))
+        return false;
+
+    member = nestedAlternateAccess->list.array[0];
+
+    if ((member->present != AlternateAccess__Member_PR_unnamed) || (member->choice.unnamed == NULL))
+        return false;
+
+    selection = member->choice.unnamed;
+
+    if (selection->present == AlternateAccessSelection_PR_selectAccess)
+        return selection->choice.selectAccess.present == AlternateAccessSelection__selectAccess_PR_component;
+
+    if (selection->present == AlternateAccessSelection_PR_selectAlternateAccess)
+        return selection->choice.selectAlternateAccess.accessSelection.present ==
+                AlternateAccessSelection__selectAlternateAccess__accessSelection_PR_component;
+
+    return false;
 }
 
 MmsValue*

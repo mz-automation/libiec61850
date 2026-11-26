@@ -696,7 +696,12 @@ isoConnectionIndicationHandler(IsoConnectionIndication indication, void* paramet
         Semaphore_post(self->openConnectionsLock);
 #endif
 
-        if (self->connectionHandler != NULL)
+        bool notifyConnection = true;
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+        notifyConnection = !IsoConnection_isTLSConnectionPending(connection);
+#endif
+        mmsCon->connectionIndicationSent = notifyConnection;
+        if (notifyConnection && self->connectionHandler != NULL)
             self->connectionHandler(self->connectionHandlerParameter, mmsCon, MMS_SERVER_NEW_CONNECTION);
     }
     else if (indication == ISO_CONNECTION_CLOSED)
@@ -711,7 +716,7 @@ isoConnectionIndicationHandler(IsoConnectionIndication indication, void* paramet
         Semaphore_post(self->openConnectionsLock);
 #endif
 
-        if (self->connectionHandler != NULL)
+        if (mmsCon && mmsCon->connectionIndicationSent && self->connectionHandler != NULL)
             self->connectionHandler(self->connectionHandlerParameter, mmsCon, MMS_SERVER_CONNECTION_CLOSED);
 
         if (mmsCon != NULL)
@@ -853,6 +858,17 @@ MmsServer_handleIncomingMessages(MmsServer self)
 void
 MmsServer_handleBackgroundTasks(MmsServer self)
 {
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+    if (self->isoServerList)
+    {
+        LinkedList entry = LinkedList_getNext(self->isoServerList);
+        while (entry)
+        {
+            IsoServer_tickTLSConnections((IsoServer)LinkedList_getData(entry));
+            entry = LinkedList_getNext(entry);
+        }
+    }
+#endif
 
 #if (MMS_OBTAIN_FILE_SERVICE == 1)
 
@@ -903,6 +919,12 @@ MmsServer_getConnectionCounter(MmsServer self)
 void
 MmsServer_callConnectionHandler(MmsServer self, MmsServerConnection connection)
 {
+    if (!connection->connectionIndicationSent)
+    {
+        connection->connectionIndicationSent = true;
+        if (self->connectionHandler)
+            self->connectionHandler(self->connectionHandlerParameter, connection, MMS_SERVER_NEW_CONNECTION);
+    }
     if (self->connectionHandler)
     {
         self->connectionHandler(self->connectionHandlerParameter, connection, MMS_SERVER_CONNECTION_TICK);

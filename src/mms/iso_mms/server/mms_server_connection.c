@@ -607,7 +607,7 @@ handleConfirmedResponsePdu(
 
                     if (fileTask)
                     {
-                        int32_t frmsId;
+                        int32_t frmsId = 0;
 
                         if (mmsMsg_parseFileOpenResponse(buffer, startBufPos, maxBufPos, &frmsId, NULL, NULL))
                         {

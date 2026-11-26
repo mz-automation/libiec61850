@@ -119,7 +119,7 @@ definitions:
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git python3
-          - git clone --branch v1.6 --single-branch git@bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/run-native-tests.sh
           - python3 libiec61850-tests/scripts/test_unity_to_junit.py
           - |
@@ -140,11 +140,11 @@ definitions:
           - libiec61850-tests/test-results/**
 
     - step: &external-mbedtls-228-tests
-        name: Run shared TLS tests with mbedTLS 2.28
+        name: Run libiec61850-tests/v1.6 with mbedTLS 2.28
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates bzip2
-          - git clone --branch LIB61850-667-openssl-ci-runner --single-branch git@bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
           - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" mbedtls-2.28
           - |
@@ -167,11 +167,11 @@ definitions:
           - libiec61850-tests/test-results/**
 
     - step: &external-mbedtls-36-tests
-        name: Run shared TLS tests with mbedTLS 3.6
+        name: Run libiec61850-tests/v1.6 with mbedTLS 3.6
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates bzip2
-          - git clone --branch LIB61850-667-openssl-ci-runner --single-branch git@bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
           - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" mbedtls-3.6
           - |
@@ -198,7 +198,7 @@ definitions:
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates perl
-          - git clone --branch LIB61850-667-openssl-ci-runner --single-branch git@bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - git clone --branch LIB61850-667-openssl-ci-runner --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
           - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" openssl-3.5.7
           - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" sqlite
@@ -226,7 +226,7 @@ definitions:
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates
-          - git clone --branch v1.6 --single-branch git@bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
           - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" sqlite
           - |
@@ -248,12 +248,74 @@ definitions:
         artifacts:
           - libiec61850-tests/test-results/**
 
+    - step: &threading-multi-tests
+        name: Native tests (multi-threaded server)
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git python3
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/run-native-tests.sh
+          - |
+            set +e
+            TEST_PROFILE=threading-multi \
+              TEST_CONFIGURATION=multi-threaded \
+              CONFIG_MMS_SINGLE_THREADED=OFF \
+              CONFIG_MMS_THREADLESS_STACK=OFF \
+              BUILD_DIR="$BITBUCKET_CLONE_DIR/build-threading-multi" \
+              RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-multi" \
+              LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" \
+              libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-multi" \
+              --report-id "libiec61850-tests-threading-multi" \
+              --title "Native tests (multi-threaded server)" \
+              --configuration "CONFIG_MMS_SINGLE_THREADED=OFF, CONFIG_MMS_THREADLESS_STACK=OFF" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/threading-multi/**
+
+    - step: &threading-threadless-tests
+        name: Native tests (optimized threadless stack)
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git python3
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/run-native-tests.sh
+          - |
+            set +e
+            TEST_PROFILE=threading-threadless \
+              TEST_CONFIGURATION=threadless-stack \
+              CONFIG_MMS_SINGLE_THREADED=ON \
+              CONFIG_MMS_THREADLESS_STACK=ON \
+              BUILD_DIR="$BITBUCKET_CLONE_DIR/build-threading-threadless" \
+              RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-threadless" \
+              LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" \
+              libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-threadless" \
+              --report-id "libiec61850-tests-threading-threadless" \
+              --title "Native tests (optimized threadless stack)" \
+              --configuration "CONFIG_MMS_SINGLE_THREADED=ON, CONFIG_MMS_THREADLESS_STACK=ON" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/threading-threadless/**
+
     - step: &native-coverage
         name: Generate native C coverage report
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git lcov python3
-          - git clone --branch v1.6 --single-branch git@bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/run-native-tests.sh
           - python3 libiec61850-tests/scripts/test_publish_test_insights.py
           - mkdir -p coverage/html
@@ -322,7 +384,7 @@ definitions:
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git python3
-          - git clone --branch v1.6 --single-branch git@bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/run-native-tests.sh
           - |
             set +e
@@ -372,6 +434,8 @@ pipelines:                 # More info here: https://confluence.atlassian.com/bi
     v1.6_develop:
       - parallel:
           - step: *build-test-sonarcloud
+          - step: *threading-multi-tests
+          - step: *threading-threadless-tests
           - step: *external-mbedtls-228-tests
           - step: *external-mbedtls-36-tests
           - step: *external-openssl-357-tests
@@ -383,6 +447,8 @@ pipelines:                 # More info here: https://confluence.atlassian.com/bi
     '**':
       - parallel:
           - step: *build-test-sonarcloud
+          - step: *threading-multi-tests
+          - step: *threading-threadless-tests
           - step: *external-mbedtls-228-tests
           - step: *external-mbedtls-36-tests
           - step: *external-openssl-357-tests
@@ -391,6 +457,10 @@ pipelines:                 # More info here: https://confluence.atlassian.com/bi
           - step: *native-asan
           - step: *dotnet-wrapper-tests
   custom:
+    threading-multi:
+      - step: *threading-multi-tests
+    threading-threadless:
+      - step: *threading-threadless-tests
     compare-model-generators:
       - step: *java-model-gen
       - step: *dotnet-model-gen-compare

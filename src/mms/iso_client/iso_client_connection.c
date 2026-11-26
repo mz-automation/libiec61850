@@ -303,20 +303,11 @@ sendConnectionRequestMessage(IsoClientConnection self)
         if (self->usedTlsConfiguration)
         {
             TLSConfiguration_setClientMode(self->usedTlsConfiguration);
-
-            /* create TLSSocket and start TLS authentication */
-            TLSSocket tlsSocket = TLSSocket_create(self->socket, self->usedTlsConfiguration, false);
-
-            if (tlsSocket)
-                self->cotpConnection->tlsSocket = tlsSocket;
-            else
-            {
-                if (DEBUG_ISO_CLIENT)
-                    printf("ISO_CLIENT: TLS handshake failed!\n");
-
+            self->tlsSocket = TLSSocket_create(self->socket, self->usedTlsConfiguration, false);
+            if (self->tlsSocket == NULL)
                 return false;
-            }
         }
+        self->cotpConnection->tlsSocket = self->tlsSocket;
 #endif /* (CONFIG_MMS_SUPPORT_TLS == 1) */
 
         /* COTP (ISO transport) handshake */
@@ -426,6 +417,7 @@ releaseSocket(IsoClientConnection self)
         {
             TLSSocket_close(self->cotpConnection->tlsSocket);
             self->cotpConnection->tlsSocket = NULL;
+            self->tlsSocket = NULL;
         }
 
         if (self->usedTlsConfiguration)
@@ -478,7 +470,11 @@ IsoClientConnection_handleConnection(IsoClientConnection self)
             {
                 if (sendConnectionRequestMessage(self))
                 {
-                    self->nextReadTimeout = Hal_getMonotonicTimeInMs() + self->readTimeoutInMs;
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+                    /* TLS and the COTP request share the original connect budget. */
+                    if (self->tlsSocket == NULL)
+#endif
+                        self->nextReadTimeout = Hal_getMonotonicTimeInMs() + self->readTimeoutInMs;
                     nextState = INT_STATE_WAIT_FOR_COTP_CONNECT_RESP;
                 }
                 else
@@ -532,6 +528,17 @@ IsoClientConnection_handleConnection(IsoClientConnection self)
             }
             else
             {
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+                if (self->tlsSocket && !TLSSocket_tick(self->tlsSocket))
+                {
+                    IsoClientConnection_releaseTransmitBuffer(self);
+                    self->callback(ISO_IND_ASSOCIATION_FAILED, self->callbackParameter, NULL);
+                    nextState = INT_STATE_CLOSE_ON_ERROR;
+                    break;
+                }
+                if (self->tlsSocket)
+                    CotpConnection_flushBuffer(self->cotpConnection);
+#endif
                 TpktState packetState = CotpConnection_readToTpktBuffer(self->cotpConnection);
 
                 if (packetState == TPKT_PACKET_COMPLETE)

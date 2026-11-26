@@ -78,6 +78,7 @@ struct sIsoServer
 
 #if (CONFIG_MMS_SUPPORT_TLS == 1)
     TLSConfiguration tlsConfiguration;
+    bool tlsConnectionsDrivenByCaller;
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
     Semaphore tlsConfigMutex; /* mutex to synchronize access to TLSConfiguration */
 #endif
@@ -534,6 +535,34 @@ exit_function:
     return success;
 }
 
+void
+IsoServer_tickTLSConnections(IsoServer self)
+{
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+    if (!self->tlsConnectionsDrivenByCaller || getState(self) != ISO_SVR_STATE_RUNNING)
+        return;
+
+    bool connectionFailed = false;
+#if (CONFIG_MAXIMUM_TCP_CLIENT_CONNECTIONS == -1)
+    LinkedList entry = LinkedList_getNext(self->openClientConnections);
+    while (entry)
+    {
+        if (!IsoConnection_tickTLS((IsoConnection)LinkedList_getData(entry)))
+            connectionFailed = true;
+        entry = LinkedList_getNext(entry);
+    }
+#else
+    for (int i = 0; i < CONFIG_MAXIMUM_TCP_CLIENT_CONNECTIONS; i++)
+        if (self->openClientConnections[i] && !IsoConnection_tickTLS(self->openClientConnections[i]))
+            connectionFailed = true;
+#endif
+    if (connectionFailed)
+        removeTerminatedConnections(self, true);
+#else
+    (void)self;
+#endif
+}
+
 /** used by single and multi-threaded versions
  *
  * \param isSingleThread when true server is running in single thread or non-thread mode
@@ -548,6 +577,10 @@ handleIsoConnections(IsoServer self, bool isSingleThread)
          * by the connection thread.
          */
         callTickHandlerForClientConnections(self);
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+        /* A silent TLS peer can expire without making any socket readable. */
+        removeTerminatedConnections(self, true);
+#endif
     }
 
     if (Handleset_waitReady(self->handleset, ISO_SERVER_POLL_TIMEOUT_MS) < 1)
@@ -831,6 +864,9 @@ IsoServer_startListening(IsoServer self)
         goto exit_function;
     }
 
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+    self->tlsConnectionsDrivenByCaller = false;
+#endif
     self->state = ISO_SVR_STATE_IDLE;
 
 #if (CONFIG_MAXIMUM_TCP_CLIENT_CONNECTIONS == -1)
@@ -857,6 +893,9 @@ exit_function:
 void
 IsoServer_startListeningThreadless(IsoServer self)
 {
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+    self->tlsConnectionsDrivenByCaller = true;
+#endif
     if (!setupIsoServer(self))
     {
         if (DEBUG_ISO_SERVER)
