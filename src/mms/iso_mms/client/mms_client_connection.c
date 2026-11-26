@@ -1024,9 +1024,9 @@ handleAsyncResponse(MmsConnection self, ByteBuffer* response, uint32_t bufPos, M
         }
         else
         {
-            int32_t frsmId;
-            uint32_t fileSize;
-            uint64_t lastModified;
+            int32_t frsmId = 0;
+            uint32_t fileSize = 0;
+            uint64_t lastModified = 0;
 
             if (mmsMsg_parseFileOpenResponse(ByteBuffer_getBuffer(response), bufPos, ByteBuffer_getSize(response),
                     &frsmId, &fileSize, &lastModified) == false)

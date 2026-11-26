@@ -760,8 +760,12 @@ mmsMsg_parseFileOpenResponse(uint8_t* buffer, int bufPos, int maxBufPos, int32_t
                              uint64_t* lastModified)
 {
     int length;
+    bool hasFrsmId = false;
 
     if (bufPos >= maxBufPos)
+        return false;
+
+    if (frsmId == NULL)
         return false;
 
     uint8_t tag = buffer[bufPos++];
@@ -803,7 +807,7 @@ mmsMsg_parseFileOpenResponse(uint8_t* buffer, int bufPos, int maxBufPos, int32_t
         {
         case 0x80: /* frsmId */
             *frsmId = BerDecoder_decodeInt32(buffer, length, bufPos);
-
+            hasFrsmId = true;
             bufPos += length;
             break;
         case 0xa1: /* fileAttributes */
@@ -819,6 +823,16 @@ mmsMsg_parseFileOpenResponse(uint8_t* buffer, int bufPos, int maxBufPos, int32_t
                 printf("MMS_CLIENT/SERVER: mmsClient_parseFileOpenResponse: message contains unknown tag %02x!\n", tag);
             break;
         }
+    }
+
+    if (hasFrsmId == false)
+    {
+        *frsmId = 0;
+
+        if (DEBUG_MMS_CLIENT)
+            printf("MMS_CLIENT/SERVER: mmsClient_parseFileOpenResponse: missing FRSM ID\n");
+
+        return false;
     }
 
     return true;
