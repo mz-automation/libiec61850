@@ -237,6 +237,13 @@ parseNamedVariableAttributes(GetNamedVariableListAttributesResponse_t* response,
             char componentNameBuffer[129];
             char* componentName = NULL;
 
+            if (response->listOfVariable.list.array[i]->variableSpecification.present != VariableSpecification_PR_name)
+            {
+                /* unsupported specification */
+                LinkedList_destroyDeep(attributes, (LinkedListValueDeleteFunction) MmsVariableAccessSpecification_destroy);
+                return NULL;
+            }
+
             if (response->listOfVariable.list.array[i]->variableSpecification.choice.name.present == ObjectName_PR_vmdspecific)
             {
                 domainId = NULL;
@@ -244,13 +251,19 @@ parseNamedVariableAttributes(GetNamedVariableListAttributesResponse_t* response,
                 itemId = mmsMsg_createStringFromAsnIdentifier(response->listOfVariable.list.array[i]->
                         variableSpecification.choice.name.choice.vmdspecific);
             }
-            else
+            else if (response->listOfVariable.list.array[i]->variableSpecification.choice.name.present == ObjectName_PR_domainspecific)
             {
                 domainId = mmsMsg_createStringFromAsnIdentifier(response->listOfVariable.list.array[i]->
                         variableSpecification.choice.name.choice.domainspecific.domainId);
 
                 itemId = mmsMsg_createStringFromAsnIdentifier(response->listOfVariable.list.array[i]->
                         variableSpecification.choice.name.choice.domainspecific.itemId);
+            }
+            else
+            {
+                /* unsupported specification */
+                LinkedList_destroyDeep(attributes, (LinkedListValueDeleteFunction) MmsVariableAccessSpecification_destroy);
+                return NULL;
             }
 
             if (response->listOfVariable.list.array[i]->alternateAccess)
