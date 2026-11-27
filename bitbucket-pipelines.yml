@@ -144,7 +144,7 @@ definitions:
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates bzip2
-          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - git clone --branch LIB61850-667-openssl-tests-integration --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
           - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" mbedtls-2.28
           - |
@@ -171,7 +171,7 @@ definitions:
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates bzip2
-          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - git clone --branch LIB61850-667-openssl-tests-integration --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
           - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" mbedtls-3.6
           - |
@@ -198,7 +198,7 @@ definitions:
         script:
           - apt-get update -qq
           - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates perl
-          - git clone --branch LIB61850-667-openssl-ci-runner --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - git clone --branch LIB61850-667-openssl-tests-integration --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
           - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
           - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" openssl-3.5.7
           - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" sqlite

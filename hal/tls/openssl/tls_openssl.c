@@ -37,6 +37,13 @@
     } while (0)
 #endif
 
+typedef enum
+{
+    TLS_HANDSHAKE_FAILED = -1,
+    TLS_HANDSHAKE_PENDING = 0,
+    TLS_HANDSHAKE_COMPLETE = 1
+} TLSHandshakeState;
+
 struct sTLSConfiguration
 {
     SSL_CTX* ctx;
@@ -58,6 +65,7 @@ struct sTLSConfiguration
     bool timeValidation;
     bool clientMode;
 
+    uint32_t handshakeTimeoutInMs;
     int renegotiationTimeInMs;
     int renegotiationTimeoutInMs;
     int minKeyLengthInBits;
@@ -93,6 +101,8 @@ struct sTLSSocket
     SSL* ssl;
     Socket socket;
     TLSConfiguration tlsConfig;
+    TLSHandshakeState initialHandshakeState;
+    uint64_t initialHandshakeDeadline;
     bool storePeerCert;
     X509* peerCertificate;
     uint8_t* peerCert;
@@ -1338,6 +1348,7 @@ TLSConfiguration_create()
         self->peerVersionCache = LinkedList_create();
         self->configMutex = Semaphore_create(1);
         self->ownerCount = 1;
+        self->handshakeTimeoutInMs = 10000;
 
         self->chainValidation = true;
         self->allowOnlyKnownCertificates = false;
@@ -1740,6 +1751,16 @@ TLSConfiguration_setRenegotiationTime(TLSConfiguration self, int timeInMs)
 }
 
 void
+TLSConfiguration_setHandshakeTimeout(TLSConfiguration self, uint32_t timeoutInMs)
+{
+    if (self->configMutex)
+        Semaphore_wait(self->configMutex);
+    self->handshakeTimeoutInMs = timeoutInMs ? timeoutInMs : 10000;
+    if (self->configMutex)
+        Semaphore_post(self->configMutex);
+}
+
+void
 TLSConfiguration_setRenegotiationTimeout(TLSConfiguration self, int timeoutInMs)
 {
     if (timeoutInMs <= 0)
@@ -1852,46 +1873,6 @@ createSecurityEvents(TLSConfiguration config, TLSSocket socket)
                            "Alarm: handshake failed for unknown reason", socket);
 }
 
-static bool
-runHandshake(TLSSocket self)
-{
-    int ret;
-    uint64_t startTime = Hal_getMonotonicTimeInMs();
-
-    do
-    {
-        ERR_clear_error();
-        ret = SSL_do_handshake(self->ssl);
-
-        if (ret == 1)
-            return true;
-
-        int err = SSL_get_error(self->ssl, ret);
-
-#if (CONFIG_DEBUG_TLS == 1)
-        if ((err != SSL_ERROR_WANT_READ) && (err != SSL_ERROR_WANT_WRITE))
-            fprintf(stderr, "OpenSSL handshake failed: state=%s, ssl_error=%d, reason=%s\n",
-                    SSL_state_string_long(self->ssl), err, ERR_reason_error_string(ERR_peek_last_error()));
-#endif
-
-        if ((err == SSL_ERROR_WANT_READ) || (err == SSL_ERROR_WANT_WRITE))
-        {
-            Thread_sleep(1);
-            continue;
-        }
-
-        createSecurityEvents(self->tlsConfig, self);
-        return false;
-
-    } while (Hal_getMonotonicTimeInMs() < startTime + 10000);
-
-#if (CONFIG_DEBUG_TLS == 1)
-    fprintf(stderr, "OpenSSL handshake timed out: state=%s\n", SSL_state_string_long(self->ssl));
-#endif
-    createSecurityEvents(self->tlsConfig, self);
-    return false;
-}
-
 static void
 storePeerCertificate(TLSSocket self)
 {
@@ -1925,6 +1906,58 @@ storePeerCertificate(TLSSocket self)
             }
         }
     }
+}
+
+/* Keep initial handshake progression inside the adapter. The existing socket
+ * operations yield when OpenSSL needs more network data. */
+static TLSHandshakeState
+progressInitialHandshake(TLSSocket self)
+{
+    if (self->initialHandshakeState != TLS_HANDSHAKE_PENDING)
+        return self->initialHandshakeState;
+
+    bool timedOut = Hal_getMonotonicTimeInMs() >= self->initialHandshakeDeadline;
+    int ret = -1;
+    int error = SSL_ERROR_NONE;
+    if (!timedOut)
+    {
+        ERR_clear_error();
+        ret = SSL_do_handshake(self->ssl);
+        if (ret != 1)
+            error = SSL_get_error(self->ssl, ret);
+        timedOut = Hal_getMonotonicTimeInMs() >= self->initialHandshakeDeadline;
+    }
+
+    if (timedOut)
+    {
+        self->initialHandshakeState = TLS_HANDSHAKE_FAILED;
+        raiseSecurityEvent(self->tlsConfig, TLS_SEC_EVT_INCIDENT,
+                           TLS_EVENT_CODE_ALM_HANDSHAKE_FAILED_UNKNOWN_REASON,
+                           "Alarm: handshake timed out", self);
+        return TLS_HANDSHAKE_FAILED;
+    }
+
+    if (ret != 1)
+    {
+        if (error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE)
+            return TLS_HANDSHAKE_PENDING;
+        self->initialHandshakeState = TLS_HANDSHAKE_FAILED;
+        createSecurityEvents(self->tlsConfig, self);
+        return TLS_HANDSHAKE_FAILED;
+    }
+
+    if (self->peerValidationFailed || !checkPeerTLSVersion(self))
+    {
+        self->initialHandshakeState = TLS_HANDSHAKE_FAILED;
+        return TLS_HANDSHAKE_FAILED;
+    }
+
+    storePeerCertificate(self);
+    self->initialHandshakeState = TLS_HANDSHAKE_COMPLETE;
+    self->lastRenegotiationTime = Hal_getMonotonicTimeInMs();
+    raiseSecurityEvent(self->tlsConfig, TLS_SEC_EVT_INFO, TLS_EVENT_CODE_INF_SESSION_ESTABLISHED,
+                       "Info: TLS session established", self);
+    return TLS_HANDSHAKE_COMPLETE;
 }
 
 TLSSocket
@@ -1975,31 +2008,13 @@ TLSSocket_create(Socket socket, TLSConfiguration configuration, bool storeClient
         else
             SSL_set_accept_state(self->ssl);
 
-        if (runHandshake(self) == false)
-        {
-            SSL_free(self->ssl);
-            if (self->peerCertificate)
-                X509_free(self->peerCertificate);
-            GLOBAL_FREEMEM(self);
-            return NULL;
-        }
+        uint64_t now = Hal_getMonotonicTimeInMs();
+        if (configuration->configMutex)
+            Semaphore_wait(configuration->configMutex);
+        self->initialHandshakeDeadline = now + configuration->handshakeTimeoutInMs;
+        if (configuration->configMutex)
+            Semaphore_post(configuration->configMutex);
 
-        storePeerCertificate(self);
-
-        if (checkPeerTLSVersion(self) == false)
-        {
-            SSL_shutdown(self->ssl);
-            SSL_free(self->ssl);
-            if (self->peerCertificate)
-                X509_free(self->peerCertificate);
-            if (self->peerCert)
-                GLOBAL_FREEMEM(self->peerCert);
-            GLOBAL_FREEMEM(self);
-            return NULL;
-        }
-
-        raiseSecurityEvent(configuration, TLS_SEC_EVT_INFO, TLS_EVENT_CODE_INF_SESSION_ESTABLISHED,
-                           "Info: TLS session established", self);
     }
 
     return self;
@@ -2017,6 +2032,9 @@ TLSSocket_getPeerCertificate(TLSSocket self, int* certSize)
 bool
 TLSSocket_performHandshake(TLSSocket self)
 {
+    if (self->initialHandshakeState != TLS_HANDSHAKE_COMPLETE)
+        return progressInitialHandshake(self) != TLS_HANDSHAKE_FAILED;
+
     if (self->renegotiationFailed || self->peerValidationFailed)
         return false;
 
@@ -2257,6 +2275,9 @@ startRenegotiationIfRequired(TLSSocket self)
 bool
 TLSSocket_tick(TLSSocket self)
 {
+    if (self->initialHandshakeState != TLS_HANDSHAKE_COMPLETE)
+        return progressInitialHandshake(self) != TLS_HANDSHAKE_FAILED;
+
     if (checkForCRLUpdate(self) == false)
         return false;
 
@@ -2269,6 +2290,10 @@ TLSSocket_tick(TLSSocket self)
 int
 TLSSocket_read(TLSSocket self, uint8_t* buf, int size)
 {
+    TLSHandshakeState initialState = progressInitialHandshake(self);
+    if (initialState != TLS_HANDSHAKE_COMPLETE)
+        return initialState == TLS_HANDSHAKE_FAILED ? -1 : 0;
+
     if (checkForCRLUpdate(self) == false)
         return -1;
 
@@ -2303,6 +2328,10 @@ TLSSocket_read(TLSSocket self, uint8_t* buf, int size)
 int
 TLSSocket_write(TLSSocket self, uint8_t* buf, int size)
 {
+    TLSHandshakeState initialState = progressInitialHandshake(self);
+    if (initialState != TLS_HANDSHAKE_COMPLETE)
+        return initialState == TLS_HANDSHAKE_FAILED ? -1 : 0;
+
     int len = 0;
 
     if (checkForCRLUpdate(self) == false)
