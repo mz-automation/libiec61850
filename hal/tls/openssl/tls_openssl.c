@@ -8,6 +8,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "hal_thread.h"
 #include "hal_time.h"
@@ -80,6 +81,8 @@ struct sTLSConfiguration
 
     bool useSessionResumption;
     int sessionResumptionInterval;
+    SSL_SESSION* savedSession;
+    char savedSessionPeer[61];
 
     int maxCertificateSizeInBytes;
     char* cipherList;
@@ -166,6 +169,8 @@ markPeerValidationFailed(TLSSocket socket, int error)
 static void
 resetSetupComplete(TLSConfiguration self)
 {
+    SSL_SESSION_free(self->savedSession);
+    self->savedSession = NULL;
     if (self->setupComplete)
     {
         SSL_CTX_free(self->ctx);
@@ -676,9 +681,11 @@ verifyPeerCertificateWithStore(TLSSocket socket, X509* peerCert)
     if (socket->tlsConfig->configMutex)
         Semaphore_wait(socket->tlsConfig->configMutex);
 
-    X509_STORE* store = SSL_CTX_get_cert_store(socket->tlsConfig->ctx);
+    SSL_CTX* ctx = socket->tlsConfig->ctx;
+    X509_STORE* store = ctx ? SSL_CTX_get_cert_store(ctx) : NULL;
 
-    if ((store != NULL) && (X509_STORE_CTX_init(storeCtx, store, peerCert, NULL) == 1))
+    STACK_OF(X509)* peerChain = SSL_get_peer_cert_chain(socket->ssl);
+    if ((store != NULL) && (X509_STORE_CTX_init(storeCtx, store, peerCert, peerChain) == 1))
     {
         if (X509_verify_cert(storeCtx) != 1)
             error = X509_STORE_CTX_get_error(storeCtx);
@@ -1190,7 +1197,11 @@ TLSConfiguration_setupComplete(TLSConfiguration self)
         SSL_CTX_set_verify(self->ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, verifyCertificate);
 
         if (self->useSessionResumption == false)
+        {
             SSL_CTX_set_session_cache_mode(self->ctx, SSL_SESS_CACHE_OFF);
+            SSL_CTX_set_options(self->ctx, SSL_OP_NO_TICKET);
+            SSL_CTX_set_num_tickets(self->ctx, 0);
+        }
         else
             SSL_CTX_set_timeout(self->ctx, self->sessionResumptionInterval);
 
@@ -1662,6 +1673,8 @@ static void
 updatedCRL(TLSConfiguration self)
 {
     self->crlUpdated++;
+    /* Sessions issued under the old revocation policy must expire. */
+    resetSetupComplete(self);
 }
 
 bool
@@ -1676,14 +1689,6 @@ TLSConfiguration_addCRL(TLSConfiguration self, uint8_t* crl, int crlLen)
         Semaphore_wait(self->configMutex);
 
     LinkedList_add(self->crls, crlObj);
-
-    if (self->setupComplete)
-    {
-        X509_STORE* store = SSL_CTX_get_cert_store(self->ctx);
-        X509_STORE_add_crl(store, crlObj);
-
-        X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK);
-    }
 
     updatedCRL(self);
 
@@ -1706,14 +1711,6 @@ TLSConfiguration_addCRLFromFile(TLSConfiguration self, const char* filename)
 
     LinkedList_add(self->crls, crlObj);
 
-    if (self->setupComplete)
-    {
-        X509_STORE* store = SSL_CTX_get_cert_store(self->ctx);
-        X509_STORE_add_crl(store, crlObj);
-
-        X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK);
-    }
-
     updatedCRL(self);
 
     if (self->configMutex)
@@ -1730,13 +1727,6 @@ TLSConfiguration_resetCRL(TLSConfiguration self)
 
     freeCRLList(self->crls);
     self->crls = LinkedList_create();
-
-    if (self->setupComplete)
-    {
-        SSL_CTX_free(self->ctx);
-        self->ctx = NULL;
-        self->setupComplete = false;
-    }
 
     updatedCRL(self);
 
@@ -1797,6 +1787,7 @@ TLSConfiguration_destroy(TLSConfiguration self)
             return;
         }
 
+        SSL_SESSION_free(self->savedSession);
         if (self->ctx)
             SSL_CTX_free(self->ctx);
 
@@ -1971,15 +1962,32 @@ TLSSocket_create(Socket socket, TLSConfiguration configuration, bool storeClient
         self->tlsConfig = configuration;
         self->storePeerCert = storeClientCert;
         self->lastRenegotiationTime = Hal_getMonotonicTimeInMs();
-        self->crlUpdated = configuration->crlUpdated;
+        if (configuration->configMutex)
+            Semaphore_wait(configuration->configMutex);
 
-        if (TLSConfiguration_setupComplete(configuration) == false)
+        self->crlUpdated = configuration->crlUpdated;
+        if (TLSConfiguration_setupComplete(configuration))
         {
-            GLOBAL_FREEMEM(self);
-            return NULL;
+            self->ssl = SSL_new(configuration->ctx);
+            char peer[sizeof(configuration->savedSessionPeer)];
+
+            if (self->ssl && configuration->clientMode && configuration->useSessionResumption &&
+                configuration->savedSession && Socket_getPeerAddressStatic(socket, peer) &&
+                strcmp(peer, configuration->savedSessionPeer) == 0)
+            {
+                SSL_SESSION* session = configuration->savedSession;
+                if (SSL_SESSION_is_resumable(session) &&
+                    configuration->sessionResumptionInterval > 0 &&
+                    SSL_SESSION_get_time_ex(session) + configuration->sessionResumptionInterval > time(NULL))
+                {
+                    if (SSL_set_session(self->ssl, session) != 1)
+                        ERR_clear_error();
+                }
+            }
         }
 
-        self->ssl = SSL_new(configuration->ctx);
+        if (configuration->configMutex)
+            Semaphore_post(configuration->configMutex);
 
         if (self->ssl == NULL)
         {
@@ -2068,16 +2076,10 @@ refreshSocketVerifyStore(TLSSocket self)
 {
     TLSConfiguration config = self->tlsConfig;
 
-    if (config->setupComplete == false)
-    {
-        if (TLSConfiguration_setupComplete(config) == false)
-            return false;
-    }
-
     if (config->configMutex)
         Semaphore_wait(config->configMutex);
 
-    X509_STORE* store = SSL_CTX_get_cert_store(config->ctx);
+    X509_STORE* store = TLSConfiguration_setupComplete(config) ? SSL_CTX_get_cert_store(config->ctx) : NULL;
     int result = (store != NULL) ? SSL_set1_verify_cert_store(self->ssl, store) : 0;
 
     if (config->configMutex)
@@ -2185,7 +2187,8 @@ progressRenegotiation(TLSSocket self)
     {
         self->renegotiationInProgress = false;
         self->renegotiationFailed = true;
-        createSecurityEvents(self->tlsConfig, self);
+        raiseSecurityEvent(self->tlsConfig, TLS_SEC_EVT_INCIDENT, TLS_EVENT_CODE_ALM_RENEGOTIATION_TIMEOUT,
+                           "Alarm: TLS renegotiation timed out", self);
         return false;
     }
 
@@ -2210,7 +2213,9 @@ progressRenegotiation(TLSSocket self)
         }
     }
 
-    if (self->completedHandshakes <= self->renegotiationHandshakeCount)
+    /* Sending HelloRequest can emit HANDSHAKE_DONE before the peer responds. */
+    if (SSL_renegotiate_pending(self->ssl) ||
+        self->completedHandshakes <= self->renegotiationHandshakeCount)
         return true;
 
     self->renegotiationInProgress = false;
@@ -2283,6 +2288,25 @@ TLSSocket_tick(TLSSocket self)
 
     if (startRenegotiationIfRequired(self) == false)
         return false;
+
+    /* The client must process the server's request even while idle.
+     * Server reads remain driven by the MMS socket readiness loop. */
+    if (!self->renegotiationInProgress && SSL_is_server(self->ssl) == 0)
+    {
+        unsigned char nextByte;
+        ERR_clear_error();
+        int ret = SSL_peek(self->ssl, &nextByte, 1);
+        if (ret <= 0)
+        {
+            int error = SSL_get_error(self->ssl, ret);
+            if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE)
+            {
+                if (error != SSL_ERROR_ZERO_RETURN && error != SSL_ERROR_SYSCALL)
+                    createSecurityEvents(self->tlsConfig, self);
+                return false;
+            }
+        }
+    }
 
     return true;
 }
@@ -2369,13 +2393,52 @@ TLSSocket_write(TLSSocket self, uint8_t* buf, int size)
     return len;
 }
 
+static void
+saveClientSession(TLSSocket self)
+{
+    TLSConfiguration config = self->tlsConfig;
+    if (self->initialHandshakeState != TLS_HANDSHAKE_COMPLETE ||
+        self->renegotiationFailed || self->peerValidationFailed)
+        return;
+
+    char peer[sizeof(config->savedSessionPeer)];
+    if (!Socket_getPeerAddressStatic(self->socket, peer))
+        return;
+
+    if (config->configMutex)
+        Semaphore_wait(config->configMutex);
+
+    if (config->clientMode && config->useSessionResumption &&
+        SSL_get_SSL_CTX(self->ssl) == config->ctx)
+    {
+        SSL_SESSION* current = SSL_get_session(self->ssl);
+        if (current && SSL_SESSION_is_resumable(current))
+        {
+            /* SSL_free can invalidate the session held by the connection. */
+            SSL_SESSION* saved = SSL_SESSION_dup(current);
+            if (saved)
+            {
+                SSL_SESSION_free(config->savedSession);
+                config->savedSession = saved;
+                strcpy(config->savedSessionPeer, peer);
+            }
+        }
+    }
+
+    if (config->configMutex)
+        Semaphore_post(config->configMutex);
+}
+
 void
 TLSSocket_close(TLSSocket self)
 {
     if (self)
     {
         if (self->ssl)
+        {
+            saveClientSession(self);
             SSL_free(self->ssl);
+        }
 
         if (self->peerCert)
             GLOBAL_FREEMEM(self->peerCert);
