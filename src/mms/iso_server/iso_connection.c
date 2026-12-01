@@ -270,6 +270,13 @@ handleSessionConnect(IsoConnection self, ByteBuffer* sessionUserData)
         printf("ISO_SERVER: iso_connection: presentation ok\n");
 
     ByteBuffer* acseBuffer = &(self->presentation->nextPayload);
+
+    if ((acseBuffer->size == 0) || (acseBuffer->buffer[0] != 0x60))
+    {
+        self->state = ISO_CON_STATE_STOPPED;
+        return;
+    }
+
     AcseIndication aIndication = AcseConnection_parseMessage(self->acseConnection, acseBuffer);
 
     if (aIndication != ACSE_ASSOCIATE)
