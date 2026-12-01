@@ -286,7 +286,7 @@ parseNamedVariableAttributes(GetNamedVariableListAttributesResponse_t* response,
                                 == AlternateAccessSelection__selectAlternateAccess__accessSelection_PR_index)
                         {
                             INTEGER_t* asnIndex =
-                                            &(alternateAccess->list.array[0]->choice.unnamed->choice.selectAccess.choice.index);
+                                            &(alternateAccess->list.array[0]->choice.unnamed->choice.selectAlternateAccess.accessSelection.choice.index);
 
                             if (asnIndex)
                             {
