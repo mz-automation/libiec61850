@@ -621,7 +621,8 @@ handleConfirmedResponsePdu(
                             fileTask->state = MMS_FILE_UPLOAD_STATE_SEND_OBTAIN_FILE_ERROR_SOURCE;
                         }
                     }
-                    else {
+                    else
+                    {
                         /* ignore */
 
                         if (DEBUG_MMS_SERVER)

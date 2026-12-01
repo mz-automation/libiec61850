@@ -237,6 +237,13 @@ parseNamedVariableAttributes(GetNamedVariableListAttributesResponse_t* response,
             char componentNameBuffer[129];
             char* componentName = NULL;
 
+            if (response->listOfVariable.list.array[i]->variableSpecification.present != VariableSpecification_PR_name)
+            {
+                /* unsupported specification */
+                LinkedList_destroyDeep(attributes, (LinkedListValueDeleteFunction) MmsVariableAccessSpecification_destroy);
+                return NULL;
+            }
+
             if (response->listOfVariable.list.array[i]->variableSpecification.choice.name.present == ObjectName_PR_vmdspecific)
             {
                 domainId = NULL;
@@ -244,13 +251,19 @@ parseNamedVariableAttributes(GetNamedVariableListAttributesResponse_t* response,
                 itemId = mmsMsg_createStringFromAsnIdentifier(response->listOfVariable.list.array[i]->
                         variableSpecification.choice.name.choice.vmdspecific);
             }
-            else
+            else if (response->listOfVariable.list.array[i]->variableSpecification.choice.name.present == ObjectName_PR_domainspecific)
             {
                 domainId = mmsMsg_createStringFromAsnIdentifier(response->listOfVariable.list.array[i]->
                         variableSpecification.choice.name.choice.domainspecific.domainId);
 
                 itemId = mmsMsg_createStringFromAsnIdentifier(response->listOfVariable.list.array[i]->
                         variableSpecification.choice.name.choice.domainspecific.itemId);
+            }
+            else
+            {
+                /* unsupported specification */
+                LinkedList_destroyDeep(attributes, (LinkedListValueDeleteFunction) MmsVariableAccessSpecification_destroy);
+                return NULL;
             }
 
             if (response->listOfVariable.list.array[i]->alternateAccess)
@@ -259,13 +272,21 @@ parseNamedVariableAttributes(GetNamedVariableListAttributesResponse_t* response,
 
                 if (alternateAccess->list.count > 0)
                 {
+                    struct AlternateAccess__Member* member = alternateAccess->list.array[0];
+
+                    if (member == NULL || member->present != AlternateAccess__Member_PR_unnamed)
+                    {
+                        LinkedList_destroyDeep(attributes, (LinkedListValueDeleteFunction) MmsVariableAccessSpecification_destroy);
+                        return NULL;
+                    }
+
                     if (alternateAccess->list.array[0]->choice.unnamed->present == AlternateAccessSelection_PR_selectAlternateAccess)
                     {
                         if (alternateAccess->list.array[0]->choice.unnamed->choice.selectAlternateAccess.accessSelection.present
                                 == AlternateAccessSelection__selectAlternateAccess__accessSelection_PR_index)
                         {
                             INTEGER_t* asnIndex =
-                                            &(alternateAccess->list.array[0]->choice.unnamed->choice.selectAccess.choice.index);
+                                            &(alternateAccess->list.array[0]->choice.unnamed->choice.selectAlternateAccess.accessSelection.choice.index);
 
                             if (asnIndex)
                             {
