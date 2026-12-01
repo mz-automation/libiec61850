@@ -2979,6 +2979,9 @@ mmsWriteHandler(void* parameter, MmsDomain* domain, const char* variableId, int 
                 {
                     if (strncmp(variableId, rc->name, variableIdLen) == 0)
                     {
+                        if (separator == NULL)
+                            return DATA_ACCESS_ERROR_OBJECT_ACCESS_UNSUPPORTED;
+
                         const char* elementName = variableId + rcNameLen + 1;
 
                         return Reporting_RCBWriteAccessHandler(self, rc, elementName, value, connection);
