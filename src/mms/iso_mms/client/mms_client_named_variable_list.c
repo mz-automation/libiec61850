@@ -272,6 +272,14 @@ parseNamedVariableAttributes(GetNamedVariableListAttributesResponse_t* response,
 
                 if (alternateAccess->list.count > 0)
                 {
+                    struct AlternateAccess__Member* member = alternateAccess->list.array[0];
+
+                    if (member == NULL || member->present != AlternateAccess__Member_PR_unnamed)
+                    {
+                        LinkedList_destroyDeep(attributes, (LinkedListValueDeleteFunction) MmsVariableAccessSpecification_destroy);
+                        return NULL;
+                    }
+
                     if (alternateAccess->list.array[0]->choice.unnamed->present == AlternateAccessSelection_PR_selectAlternateAccess)
                     {
                         if (alternateAccess->list.array[0]->choice.unnamed->choice.selectAlternateAccess.accessSelection.present
