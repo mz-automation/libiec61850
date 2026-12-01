@@ -276,6 +276,8 @@ parseNamedVariableAttributes(GetNamedVariableListAttributesResponse_t* response,
 
                     if (member == NULL || member->present != AlternateAccess__Member_PR_unnamed)
                     {
+                        GLOBAL_FREEMEM(domainId);
+                        GLOBAL_FREEMEM(itemId);
                         LinkedList_destroyDeep(attributes, (LinkedListValueDeleteFunction) MmsVariableAccessSpecification_destroy);
                         return NULL;
                     }
