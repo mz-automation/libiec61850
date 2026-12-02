@@ -444,13 +444,13 @@ pipelines:                 # More info here: https://confluence.atlassian.com/bi
           - step: *native-asan
           - step: *dotnet-wrapper-tests
     LIB61850-687-openssl-integration:
-      - step: *external-openssl-357-tests
       - parallel:
           - step: *build-test-sonarcloud
           - step: *threading-multi-tests
           - step: *threading-threadless-tests
           - step: *external-mbedtls-228-tests
           - step: *external-mbedtls-36-tests
+          - step: *external-openssl-357-tests
           - step: *external-sqlite-tests
           - step: *native-coverage
           - step: *native-asan
