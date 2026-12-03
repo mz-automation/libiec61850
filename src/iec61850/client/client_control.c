@@ -264,9 +264,9 @@ ControlObjectClient_destroy(ControlObjectClient self)
 {
     if (self)
     {
-        GLOBAL_FREEMEM(self->objectReference);
-
         iedConnection_removeControlClient(self->connection, self);
+
+        GLOBAL_FREEMEM(self->objectReference);
 
         if (self->ctlVal)
             MmsValue_delete(self->ctlVal);
