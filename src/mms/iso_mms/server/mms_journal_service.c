@@ -252,7 +252,7 @@ mmsServer_handleReadJournalRequest(
 
         bufPos = BerDecoder_decodeLength(requestBuffer, &length, bufPos, maxBufPos);
 
-        if (bufPos < 0)
+        if (bufPos < 0 || bufPos > maxBufPos || length < 0 || length > maxBufPos - bufPos)
         {
             mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_INVALID_PDU, response);
             return;
@@ -264,7 +264,7 @@ mmsServer_handleReadJournalRequest(
             {
                 int outerEndBufPos = bufPos + length;
 
-                if (length < 2 || outerEndBufPos > maxBufPos) {
+                if (length < 2) {
                     mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_INVALID_PDU, response);
                     return;
                 }
@@ -272,7 +272,7 @@ mmsServer_handleReadJournalRequest(
                 uint8_t objectIdTag = requestBuffer[bufPos++];
                 bufPos = BerDecoder_decodeLength(requestBuffer, &length, bufPos, outerEndBufPos);
 
-                if (bufPos < 0)
+                if (bufPos < 0 || bufPos > outerEndBufPos || length < 0 || length > outerEndBufPos - bufPos)
                 {
                     mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_INVALID_PDU, response);
                     return;
@@ -281,18 +281,31 @@ mmsServer_handleReadJournalRequest(
                 switch (objectIdTag)
                 {
                 case 0xa1: /* domain-specific */
+                {
+                    int objectNameEnd = bufPos + length;
 
-                    if (!parseStringWithMaxLength(domainId, 64, requestBuffer, &bufPos, bufPos + length, invokeId, response)) {
+                    if (!parseStringWithMaxLength(domainId, 64, requestBuffer, &bufPos, objectNameEnd, invokeId,
+                                                  response))
+                    {
                         return;
                     }
 
-                    if (!parseStringWithMaxLength(logName, 64, requestBuffer, &bufPos, bufPos + length, invokeId, response)) {
+                    if (!parseStringWithMaxLength(logName, 64, requestBuffer, &bufPos, objectNameEnd, invokeId,
+                                                  response))
+                    {
+                        return;
+                    }
+
+                    if (bufPos != objectNameEnd)
+                    {
+                        mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_INVALID_PDU, response);
                         return;
                     }
 
                     hasNames = true;
 
                     break;
+                    }
 
                 default:
                     mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_UNRECOGNIZED_MODIFIER, response);
@@ -321,8 +334,8 @@ mmsServer_handleReadJournalRequest(
                 }
 
                 bufPos = BerDecoder_decodeLength(requestBuffer, &length, bufPos, outerEndBufPos);
-
-                if (bufPos < 0) 
+                
+                if (bufPos<0 || bufPos> outerEndBufPos || length < 0 || length > outerEndBufPos - bufPos) 
                 {
                     mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_INVALID_PDU, response);
                     return;
@@ -367,7 +380,7 @@ mmsServer_handleReadJournalRequest(
 
                 bufPos = BerDecoder_decodeLength(requestBuffer, &length, bufPos, outerEndBufPos);
 
-                if (bufPos < 0)
+                if (bufPos < 0 || bufPos > outerEndBufPos || length < 0 || length > outerEndBufPos - bufPos)
                 {
                     mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_INVALID_PDU, response);
                     return;
@@ -395,6 +408,12 @@ mmsServer_handleReadJournalRequest(
 
         case 0xa5: /* entryToStartAfter */
             {
+
+                if (bufPos < 0 || bufPos > maxBufPos || length < 0 || length > maxBufPos - bufPos)
+                {
+                    mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_INVALID_PDU, response);
+                    return;
+                }
                 int maxSubBufPos = bufPos + length;
 
                 while (bufPos < maxSubBufPos)
@@ -403,7 +422,7 @@ mmsServer_handleReadJournalRequest(
 
                     bufPos = BerDecoder_decodeLength(requestBuffer, &length, bufPos, maxSubBufPos);
 
-                    if (bufPos < 0) 
+                    if (bufPos < 0 || bufPos > maxSubBufPos || length < 0 || length > maxSubBufPos - bufPos)
                     {
                         mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_INVALID_PDU, response);
                         return;
