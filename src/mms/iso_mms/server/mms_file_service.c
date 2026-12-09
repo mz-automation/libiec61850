@@ -702,7 +702,6 @@ mmsServerConnection_stopFileUploadTasks(MmsServerConnection self)
         {
             if (server->fileUploadTasks[i].connection == self)
             {
-
                 /* stop file upload task */
                 server->fileUploadTasks[i].state = MMS_FILE_UPLOAD_STATE_INTERRUPTED;
             }

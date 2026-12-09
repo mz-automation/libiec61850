@@ -30,6 +30,7 @@ add_subdirectory(iec61850_client_file_async)
 add_subdirectory(iec61850_client_example_rcbAsync)
 add_subdirectory(iec61850_client_example_ClientGooseControl)
 add_subdirectory(iec61850_client_example_ClientGooseControlAsync)
+add_subdirectory(iec61850_client_example_no_thread)
 
 if (${BUILD_SNTP_CLIENT_EXAMPLES})
 add_subdirectory(sntp_example)
