@@ -104,7 +104,6 @@ struct sMmsConnection {
     IsoClientConnection isoClient;
 
 #if (CONFIG_MMS_THREADLESS_STACK == 0)
-    Semaphore connectionThreadLock; /* mutex for connectionThreadRunning */
     Thread connectionHandlingThread;
     bool createThread;
     bool connectionThreadRunning;
