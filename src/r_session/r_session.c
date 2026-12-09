@@ -533,19 +533,21 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
         uint8_t* key = NULL;
         int keySize = 0;
 
-        if (sigAlgo != R_SESSION_SIG_ALGO_NONE)
+        if ((sigAlgo != R_SESSION_SIG_ALGO_NONE) || (secAlgo != R_SESSION_SEC_ALGO_NONE))
         {
-            if (lookupKey(self, keyId, &key, &keySize, &secAlgo, &sigAlgo) == false)
+            RSecurityAlgorithm keySecAlgo;
+            RSignatureAlgorithm keySigAlgo;
+
+            if (lookupKey(self, keyId, &key, &keySize, &keySecAlgo, &keySigAlgo) == false)
             {
                 DEBUG_PRINTF("ERROR - key not found");
                 goto exit_error;
             }
-        }
-        else if (secAlgo != R_SESSION_SEC_ALGO_NONE)
-        {
-            if (lookupKey(self, keyId, &key, &keySize, &secAlgo, &sigAlgo) == false)
+
+            /* the selected key must be configured for the algorithms declared in the message */
+            if ((keySecAlgo != secAlgo) || (keySigAlgo != sigAlgo))
             {
-                DEBUG_PRINTF("ERROR - key not found");
+                DEBUG_PRINTF("ERROR - key algorithms don't match message algorithms");
                 goto exit_error;
             }
         }
