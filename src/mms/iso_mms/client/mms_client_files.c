@@ -142,20 +142,17 @@ mmsClient_handleFileOpenRequest(MmsConnection connection, uint8_t* buffer, int b
         }
         else
         {
+            MmsOutstandingCall obtainFileCall = mmsClient_getMatchingObtainFileRequest(connection, filename);
+            if (obtainFileCall == NULL)
+            {
+                mmsMsg_createServiceErrorPdu(invokeId, response, MMS_ERROR_FILE_FILE_ACCESS_DENIED);
+                return;
+            }
+
             MmsFileReadStateMachine* frsm = getFreeFrsm(connection);
 
             if (frsm != NULL)
             {
-                MmsOutstandingCall obtainFileCall = mmsClient_getMatchingObtainFileRequest(connection, filename);
-
-                if (obtainFileCall)
-                {
-                    if (DEBUG_MMS_CLIENT)
-                        printf("MMS_CLIENT: file open is matching obtain file request for file %s\n", filename);
-
-                    obtainFileCall->timeout = Hal_getMonotonicTimeInMs() + connection->requestTimeout;
-                }
-
                 FileHandle fileHandle =
                     mmsMsg_openFile(MmsConnection_getFilestoreBasepath(connection), filename, false);
 
@@ -165,6 +162,7 @@ mmsClient_handleFileOpenRequest(MmsConnection connection, uint8_t* buffer, int b
                     frsm->readPosition = filePosition;
                     frsm->frsmId = getNextFrsmId(connection);
                     frsm->obtainRequest = obtainFileCall;
+                    obtainFileCall->timeout = Hal_getMonotonicTimeInMs() + connection->requestTimeout;
 
                     mmsMsg_createFileOpenResponse(MmsConnection_getFilestoreBasepath(connection), invokeId, response,
                                                   filename, frsm);
@@ -244,16 +242,20 @@ mmsClient_handleFileCloseRequest(MmsConnection connection, uint8_t* buffer, int 
 }
 
 void
-mmsClient_closeOutstandingOpenFiles(MmsConnection connection)
+mmsClient_closeObtainFileHandles(MmsConnection connection, MmsOutstandingCall call)
 {
     int i;
 
     for (i = 0; i < CONFIG_MMS_MAX_NUMBER_OF_OPEN_FILES_PER_CONNECTION; i++)
     {
-        if (connection->frsms[i].fileHandle != NULL)
+        MmsFileReadStateMachine* frsm = &connection->frsms[i];
+
+        if (frsm->fileHandle != NULL && (call == NULL || frsm->obtainRequest == call))
         {
-            FileSystem_closeFile(connection->frsms[i].fileHandle);
-            connection->frsms[i].fileHandle = NULL;
+            FileSystem_closeFile(frsm->fileHandle);
+            frsm->fileHandle = NULL;
+            frsm->obtainRequest = NULL;
+            frsm->frsmId = 0;
         }
     }
 }

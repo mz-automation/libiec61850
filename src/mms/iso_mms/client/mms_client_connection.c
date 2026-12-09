@@ -349,6 +349,10 @@ removeFromOutstandingCalls(MmsConnection self, uint32_t invokeId)
         {
             if (self->outstandingCalls[i].invokeId == invokeId)
             {
+#if (MMS_OBTAIN_FILE_SERVICE == 1)
+                if (self->outstandingCalls[i].type == MMS_CALL_TYPE_OBTAIN_FILE)
+                    mmsClient_closeObtainFileHandles(self, &self->outstandingCalls[i]);
+#endif
                 self->outstandingCalls[i].isUsed = false;
                 break;
             }
@@ -1135,6 +1139,10 @@ mmsIsoCallback(IsoIndication indication, void* parameter, ByteBuffer* payload)
                 {
                     expired[expiredCount++] = self->outstandingCalls[i];
 
+#if (MMS_OBTAIN_FILE_SERVICE == 1)
+                    if (self->outstandingCalls[i].type == MMS_CALL_TYPE_OBTAIN_FILE)
+                        mmsClient_closeObtainFileHandles(self, &self->outstandingCalls[i]);
+#endif
                     self->outstandingCalls[i].isUsed = false;
                 }
             }
@@ -1189,6 +1197,10 @@ mmsIsoCallback(IsoIndication indication, void* parameter, ByteBuffer* payload)
 
                     Semaphore_wait(self->outstandingCallsLock);
 
+#if (MMS_OBTAIN_FILE_SERVICE == 1)
+                    if (self->outstandingCalls[i].type == MMS_CALL_TYPE_OBTAIN_FILE)
+                        mmsClient_closeObtainFileHandles(self, &self->outstandingCalls[i]);
+#endif
                     self->outstandingCalls[i].isUsed = false;
                 }
 
@@ -1775,7 +1787,7 @@ MmsConnection_destroy(MmsConnection self)
 #endif
 
         /* Close outstanding open files */
-        mmsClient_closeOutstandingOpenFiles(self);
+        mmsClient_closeObtainFileHandles(self, NULL);
 #endif
 
         GLOBAL_FREEMEM(self);
