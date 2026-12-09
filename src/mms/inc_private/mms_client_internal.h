@@ -390,7 +390,7 @@ mmsClient_handleFileCloseRequest(
     ByteBuffer* response);
 
 LIB61850_INTERNAL void
-mmsClient_closeOutstandingOpenFiles(MmsConnection connection);
+mmsClient_closeObtainFileHandles(MmsConnection connection, MmsOutstandingCall call);
 
 LIB61850_INTERNAL MmsOutstandingCall
 mmsClient_getMatchingObtainFileRequest(MmsConnection self, const char* filename);
