@@ -41,14 +41,17 @@
 #define DEBUG_PRINTF(...)
 #endif
 
+#define R_SESSION_MAX_KEYS 8
+#define R_SESSION_MAX_KEY_SIZE 64 /* covers AES-256-GCM (32 bytes) and HMAC keys */
+
 typedef struct sRSessionKeyMaterial* RSessionKeyMaterial;
 
 struct sRSessionKeyMaterial
 {
-    uint32_t keyId;
+    uint32_t keyId; /* 0 = unused slot */
     RSecurityAlgorithm secAlgo;
     RSignatureAlgorithm sigAlgo;
-    uint8_t* key;
+    uint8_t key[R_SESSION_MAX_KEY_SIZE];
     int keyLength;
 };
 
@@ -71,14 +74,14 @@ struct sRSession
     uint8_t* sendBuffer;
     uint8_t* payloadBuffer; /* only required when secAlgo != NONE */
 
-    LinkedList keyList; /* list of RSessionKeyMaterial */
+    struct sRSessionKeyMaterial keyStore[R_SESSION_MAX_KEYS]; /* fixed-capacity key storage */
     Semaphore keyListLock;
 
     RSecurityAlgorithm secAlgo;
     RSignatureAlgorithm sigAlgo;
     uint32_t timeOfCurrentKey;
     uint32_t currentKeyId;
-    uint8_t* currentKey;
+    uint8_t currentKey[R_SESSION_MAX_KEY_SIZE]; /* copy of the active key material */
     int currentKeySize;
 
     bool updateBufferedKeyMaterial;
@@ -104,44 +107,6 @@ printBuffer(uint8_t* buffer, int bufSize)
 }
 #endif /* (DEBUG_RSESSION == 1) */
 
-RSessionKeyMaterial
-RSessionKeyMaterial_create(uint32_t keyId, uint8_t* key, int keyLength, RSecurityAlgorithm secAlgo, RSignatureAlgorithm sigAlgo)
-{
-    RSessionKeyMaterial self = (RSessionKeyMaterial) GLOBAL_CALLOC(1, sizeof(struct sRSessionKeyMaterial));
-
-    if (self)
-    {
-        self->keyId = keyId;
-        self->keyLength = keyLength;
-        self->secAlgo = secAlgo;
-        self->sigAlgo = sigAlgo;
-
-        self->key = (uint8_t*) GLOBAL_MALLOC(keyLength);
-
-        if (self->key)
-        {
-            memcpy(self->key, key, keyLength);
-        }
-        else
-        {
-            GLOBAL_FREEMEM(self);
-            self = NULL;
-        }
-    }
-
-    return self;
-}
-
-void
-RSessionKeyMaterial_destroy(RSessionKeyMaterial self)
-{
-    if (self)
-    {
-        GLOBAL_FREEMEM(self->key);
-        GLOBAL_FREEMEM(self);
-    }
-}
-
 RSession
 RSession_create()
 {
@@ -161,7 +126,6 @@ RSession_create()
             self->protocolVersion = 2;
             self->bufferSize = (uint16_t)65000;
             self->keyListLock = Semaphore_create(1);
-            self->keyList = LinkedList_create();
             self->localAddress = NULL;
             self->localPort = 102;
         }
@@ -385,6 +349,51 @@ decodeInt16FixedSize(int16_t* outValue, uint8_t* buffer, int bufPos)
     return bufPos;
 }
 
+static RSessionKeyMaterial getKeyById(RSession self, uint32_t keyId);
+
+/* Copy the key material into the fixed session buffer so that the active key
+   remains valid even if the corresponding key store entry is removed concurrently.
+   No dynamic memory allocation is used. */
+static bool
+setCurrentKeyCopy(RSession self, RSessionKeyMaterial keyMaterial)
+{
+    if (keyMaterial->keyLength <= 0 || keyMaterial->keyLength > R_SESSION_MAX_KEY_SIZE)
+        return false;
+
+    memcpy(self->currentKey, keyMaterial->key, keyMaterial->keyLength);
+
+    self->currentKeySize = keyMaterial->keyLength;
+    self->currentKeyId = keyMaterial->keyId;
+    self->currentSecAlgo = keyMaterial->secAlgo;
+    self->currentSigAlgo = keyMaterial->sigAlgo;
+
+    return true;
+}
+
+static void
+clearCurrentKey(RSession self)
+{
+    memset(self->currentKey, 0, sizeof(self->currentKey));
+
+    self->currentKeySize = 0;
+    self->currentKeyId = 0;
+}
+
+/* assumes keyListLock is held by the caller */
+static RSessionError
+setActiveKeyLocked(RSession self, uint32_t keyId)
+{
+    RSessionKeyMaterial keyMaterial = getKeyById(self, keyId);
+
+    if (keyMaterial == NULL)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    if (setCurrentKeyCopy(self, keyMaterial) == false)
+        return R_SESSION_ERROR_OUT_OF_MEMORY;
+
+    return R_SESSION_ERROR_OK;
+}
+
 static bool
 lookupKey(RSession self, uint32_t keyId, uint8_t** key, int* keySize,  RSecurityAlgorithm* secAlgo, RSignatureAlgorithm* sigAlgo)
 {
@@ -394,20 +403,27 @@ lookupKey(RSession self, uint32_t keyId, uint8_t** key, int* keySize,  RSecurity
         return false;
     }
 
+    Semaphore_wait(self->keyListLock);
+
     if (self->currentKeyId != keyId)
     {
-        if (RSession_setActiveKey(self, keyId) != R_SESSION_ERROR_OK)
+        if (setActiveKeyLocked(self, keyId) != R_SESSION_ERROR_OK)
         {
+            Semaphore_post(self->keyListLock);
             DEBUG_PRINTF("unknown key-ID %u", keyId);
             /* TODO audit-log? */
             return false;
         }
     }
 
+    /* currentKey is owned by the session, so the returned pointer stays valid
+       after the lock is released, even if the key list entry is removed */
     *key = self->currentKey;
     *keySize = self->currentKeySize;
     *secAlgo = self->currentSecAlgo;
     *sigAlgo = self->currentSigAlgo;
+
+    Semaphore_post(self->keyListLock);
 
     return true;
 }
@@ -1327,37 +1343,60 @@ RSession_receiveMessage(RSession self, RSessionPayloadElementHandler handler, vo
 RSessionError
 RSession_addKey(RSession self, uint32_t keyId, uint8_t* key, int keyLength, RSecurityAlgorithm secAlgo, RSignatureAlgorithm sigAlgo)
 {
-    RSessionKeyMaterial keyMaterial = RSessionKeyMaterial_create(keyId, key, keyLength, secAlgo, sigAlgo);
+    if (keyId == 0 || key == NULL || keyLength <= 0 || keyLength > R_SESSION_MAX_KEY_SIZE)
+        return R_SESSION_ERROR_INVALID_KEY;
 
-    if (keyMaterial)
+    Semaphore_wait(self->keyListLock);
+
+    if (getKeyById(self, keyId) != NULL)
     {
-        Semaphore_wait(self->keyListLock);
-        LinkedList_add(self->keyList, keyMaterial);
+        /* key ID already in use */
         Semaphore_post(self->keyListLock);
+        return R_SESSION_ERROR_INVALID_KEY;
+    }
 
-        return R_SESSION_ERROR_OK;
-    }
-    else
+    int freeSlot = -1;
+    int i;
+
+    for (i = 0; i < R_SESSION_MAX_KEYS; i++)
     {
-        return R_SESSION_ERROR_OUT_OF_MEMORY;
+        if (self->keyStore[i].keyId == 0)
+        {
+            freeSlot = i;
+            break;
+        }
     }
+
+    if (freeSlot < 0)
+    {
+        Semaphore_post(self->keyListLock);
+        return R_SESSION_ERROR_KEY_QUEUE_FULL;
+    }
+
+    RSessionKeyMaterial keyMaterial = &self->keyStore[freeSlot];
+
+    keyMaterial->keyId = keyId;
+    keyMaterial->keyLength = keyLength;
+    keyMaterial->secAlgo = secAlgo;
+    keyMaterial->sigAlgo = sigAlgo;
+    memcpy(keyMaterial->key, key, keyLength);
+
+    Semaphore_post(self->keyListLock);
+
+    return R_SESSION_ERROR_OK;
 }
 
 static RSessionKeyMaterial
 getKeyById(RSession self, uint32_t keyId)
 {
-    LinkedList keyElem = LinkedList_getNext(self->keyList);
+    int i;
 
-    while (keyElem)
+    for (i = 0; i < R_SESSION_MAX_KEYS; i++)
     {
-        RSessionKeyMaterial keyMaterial = (RSessionKeyMaterial) LinkedList_getData(keyElem);
-
-        if (keyMaterial->keyId == keyId)
+        if (self->keyStore[i].keyId != 0 && self->keyStore[i].keyId == keyId)
         {
-            return keyMaterial;
+            return &self->keyStore[i];
         }
-
-        keyElem = LinkedList_getNext(keyElem);
     }
 
     return NULL;
@@ -1374,9 +1413,14 @@ RSession_removeKey(RSession self, uint32_t keyId)
 
     if (keyMaterial)
     {
-        LinkedList_remove(self->keyList, keyMaterial);
+        /* keyId = 0 marks the slot as free */
+        memset(keyMaterial, 0, sizeof(struct sRSessionKeyMaterial));
 
-        RSessionKeyMaterial_destroy(keyMaterial);
+        if (self->currentKeyId == keyId)
+        {
+            /* active key removed! */
+            clearCurrentKey(self);
+        }
     }
     else
     {
@@ -1384,12 +1428,6 @@ RSession_removeKey(RSession self, uint32_t keyId)
     }
 
     Semaphore_post(self->keyListLock);
-
-    if (self->currentKeyId == keyId)
-    {
-        /* active key removed! */
-        self->currentKeyId = 0;
-    }
 
     return retVal;
 }
@@ -1399,11 +1437,9 @@ RSession_removeAllKeys(RSession self)
 {
     Semaphore_wait(self->keyListLock);
 
-    LinkedList_destroyDeep(self->keyList, (LinkedListValueDeleteFunction)RSessionKeyMaterial_destroy);
+    memset(self->keyStore, 0, sizeof(self->keyStore));
 
-    self->keyList = LinkedList_create();
-
-    self->currentKeyId = 0;
+    clearCurrentKey(self);
 
     Semaphore_post(self->keyListLock);
 }
@@ -1414,24 +1450,11 @@ RSession_removeAllKeys(RSession self)
 RSessionError
 RSession_setActiveKey(RSession self, uint32_t keyId)
 {
-    RSessionError retVal = R_SESSION_ERROR_OK;
+    RSessionError retVal;
 
     Semaphore_wait(self->keyListLock);
 
-    RSessionKeyMaterial keyMaterial = getKeyById(self, keyId);
-
-    if (keyMaterial)
-    {
-        self->currentKeySize = keyMaterial->keyLength;
-        self->currentKey = keyMaterial->key;
-        self->currentKeyId = keyMaterial->keyId;
-        self->currentSecAlgo = keyMaterial->secAlgo;
-        self->currentSigAlgo = keyMaterial->sigAlgo;
-    }
-    else
-    {
-        retVal = R_SESSION_ERROR_INVALID_KEY;
-    }
+    retVal = setActiveKeyLocked(self, keyId);
 
     Semaphore_post(self->keyListLock);
 
@@ -1457,9 +1480,6 @@ RSession_destroy(RSession self)
 
         if (self->payloadBuffer)
             GLOBAL_FREEMEM(self->payloadBuffer);
-
-        if (self->keyList)
-            LinkedList_destroyDeep(self->keyList, (LinkedListValueDeleteFunction)RSessionKeyMaterial_destroy);
 
         if (self->keyListLock)
             Semaphore_destroy(self->keyListLock);
