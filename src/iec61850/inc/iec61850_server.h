@@ -642,6 +642,10 @@ IedServer_processIncomingData(IedServer self);
  * The function should be called periodically. If the function is called more often
  * the more accurate are internal timeouts (e.g. for reports).
  *
+ * \note Report processing acquires the model lock internally. Do not call this
+ * function while the calling thread holds the lock acquired by
+ * \ref IedServer_lockDataModel.
+ *
  * \param self the instance of IedServer to operate on.
  */
 LIB61850_API void

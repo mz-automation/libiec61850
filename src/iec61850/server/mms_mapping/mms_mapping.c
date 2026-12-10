@@ -4999,7 +4999,13 @@ processPeriodicTasks(MmsMapping* self)
 #endif
 
 #if (CONFIG_IEC61850_REPORT_SERVICE == 1)
+    /* Keep live integrity/GI values stable through sizing and encoding. Acquire
+     * the model lock before reporting locks, matching the writer lock order,
+     * and sample the report time only after acquiring the model lock.
+     */
+    MmsServer_lockModel(self->mmsServer);
     Reporting_processReportEvents(self, Hal_getTimeInMs());
+    MmsServer_unlockModel(self->mmsServer);
 #endif
 
 #if (CONFIG_IEC61850_SETTING_GROUPS == 1)
