@@ -687,15 +687,24 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
 
             DEBUG_PRINTF("ASDU %02x sim: %i APPID: %04x length: %i", payloadElementType, simulation, appId, asduLength);
 
+            if (asduLength < 2)
+            {
+                DEBUG_PRINTF("ERROR - invalid ASDU length: %i", asduLength);
+                goto exit_error;
+            }
+
+            /* The wire length includes its own two-byte length field. */
+            uint16_t asduPayloadLength = asduLength - 2;
+
             /* verify ASDU length field - check for overflow and bounds */
-            if (bufPos > payloadEnd || asduLength > payloadEnd - bufPos)
+            if (bufPos > payloadEnd || asduPayloadLength > payloadEnd - bufPos)
             {
                 DEBUG_PRINTF("ERROR - ASDU length too large: %i", asduLength);
                 goto exit_error;
             }
 
             /* Final bounds check before handler */
-            if (bufPos + asduLength > (uint32_t)msgSize)
+            if (bufPos + asduPayloadLength > (uint32_t)msgSize)
             {
                 DEBUG_PRINTF("ERROR - ASDU extends beyond message buffer");
                 goto exit_error;
@@ -707,13 +716,13 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
                 /* user payload */
 
                 /* TODO copy ASDU payload to ??? */
-                handler(handlerParam, appId, buffer + bufPos, asduLength);
+                handler(handlerParam, appId, buffer + bufPos, asduPayloadLength);
             }
             else {
                 DEBUG_PRINTF("unexpected payload type! (expect 81h (GOOSE) or 82h (SV))");
             }
 
-            bufPos += asduLength;
+            bufPos += asduPayloadLength;
         }
     }
     else if (protocolVersion == 2)
@@ -980,15 +989,24 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
 
             DEBUG_PRINTF("ASDU %02x sim: %i APPID: %04x length: %i", payloadElementType, simulation, appId, asduLength);
 
+            if (asduLength < 2)
+            {
+                DEBUG_PRINTF("ERROR - invalid ASDU length: %i", asduLength);
+                goto exit_error;
+            }
+
+            /* The wire length includes its own two-byte length field. */
+            uint16_t asduPayloadLength = asduLength - 2;
+
             /* verify ASDU length field - check for overflow and bounds */
-            if (bufPos > payloadEnd || asduLength > payloadEnd - bufPos)
+            if (bufPos > payloadEnd || asduPayloadLength > payloadEnd - bufPos)
             {
                 DEBUG_PRINTF("ERROR - ASDU length too large: %i", asduLength);
                 goto exit_error;
             }
 
             /* Final bounds check before handler */
-            if (bufPos + asduLength > (uint32_t)msgSize)
+            if (bufPos + asduPayloadLength > (uint32_t)msgSize)
             {
                 DEBUG_PRINTF("ERROR - ASDU extends beyond message buffer");
                 goto exit_error;
@@ -1000,14 +1018,14 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
                 /* user payload */
 
                 //TODO copy ASDU payload to ???
-                handler(handlerParam, appId, buffer + bufPos, asduLength);
+                handler(handlerParam, appId, buffer + bufPos, asduPayloadLength);
             }
             else
             {
                 DEBUG_PRINTF("unexpected payload type! (expect 81h (GOOSE) or 82h (SV))");
             }
 
-            bufPos += asduLength;
+            bufPos += asduPayloadLength;
         }
     }
     else
