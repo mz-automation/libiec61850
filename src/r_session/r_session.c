@@ -112,28 +112,43 @@ RSession_create()
 {
     UdpSocket udpSocket = UdpSocket_create();
 
-    if (udpSocket)
+    if (udpSocket == NULL)
+        return NULL;
+
+    RSession self = (RSession) GLOBAL_CALLOC(1, sizeof(struct sRSession));
+
+    if (self == NULL)
     {
-        RSession self = (RSession) GLOBAL_CALLOC(1, sizeof(struct sRSession));
-
-        if (self)
-        {
-            self->socket = udpSocket;
-            self->socketLock = Semaphore_create(1);
-
-            self->secAlgo = R_SESSION_SEC_ALGO_NONE;
-            self->sigAlgo = R_SESSION_SIG_ALGO_NONE;
-            self->protocolVersion = 2;
-            self->bufferSize = (uint16_t)65000;
-            self->keyListLock = Semaphore_create(1);
-            self->localAddress = NULL;
-            self->localPort = 102;
-        }
-
-        return self;
+        Socket_destroy((Socket) udpSocket);
+        return NULL;
     }
 
-    return NULL;
+    self->socket = udpSocket;
+    self->socketLock = Semaphore_create(1);
+    self->keyListLock = Semaphore_create(1);
+
+    if (self->socketLock == NULL || self->keyListLock == NULL)
+    {
+        if (self->socketLock)
+            Semaphore_destroy(self->socketLock);
+
+        if (self->keyListLock)
+            Semaphore_destroy(self->keyListLock);
+
+        Socket_destroy((Socket) self->socket);
+        GLOBAL_FREEMEM(self);
+
+        return NULL;
+    }
+
+    self->secAlgo = R_SESSION_SEC_ALGO_NONE;
+    self->sigAlgo = R_SESSION_SIG_ALGO_NONE;
+    self->protocolVersion = 2;
+    self->bufferSize = (uint16_t)65000;
+    self->localAddress = NULL;
+    self->localPort = 102;
+
+    return self;
 }
 
 /* only for version 1 of the protocol! */
@@ -149,15 +164,20 @@ RSession_setSecurity(RSession self, RSecurityAlgorithm secAlgo, RSignatureAlgori
 RSessionError
 RSession_setLocalAddress(RSession self, const char* localAddress, int localPort)
 {
-    if (self->localAddress)
-    {
-        GLOBAL_FREEMEM(self->localAddress);
-        self->localAddress = NULL;
-    }
+    char* newAddress = NULL;
 
     if (localAddress)
-        self->localAddress = StringUtils_copyString(localAddress);
+    {
+        newAddress = StringUtils_copyString(localAddress);
 
+        if (newAddress == NULL)
+            return R_SESSION_ERROR_OUT_OF_MEMORY;
+    }
+
+    if (self->localAddress)
+        GLOBAL_FREEMEM(self->localAddress);
+
+    self->localAddress = newAddress;
     self->localPort = localPort;
 
     return R_SESSION_ERROR_OK;
@@ -194,13 +214,15 @@ RSession_setMulticastTtl(RSession self, int ttl)
 RSessionError
 RSession_setRemoteAddress(RSession self, const char* remoteAddress, int remotePort)
 {
-    if (self->remoteAddress)
-    {
-        GLOBAL_FREEMEM(self->remoteAddress);
-        self->remoteAddress = NULL;
-    }
+    char* newAddress = StringUtils_copyString(remoteAddress);
 
-    self->remoteAddress = StringUtils_copyString(remoteAddress);
+    if (newAddress == NULL)
+        return R_SESSION_ERROR_OUT_OF_MEMORY;
+
+    if (self->remoteAddress)
+        GLOBAL_FREEMEM(self->remoteAddress);
+
+    self->remoteAddress = newAddress;
     self->remotePort = remotePort;
 
     return R_SESSION_ERROR_OK;
