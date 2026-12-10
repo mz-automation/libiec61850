@@ -199,12 +199,19 @@ MmsVariableSpecification_getStructureElements(MmsVariableSpecification* self)
 
     return elementNames;
 }
-
 MmsVariableSpecification*
 MmsVariableSpecification_getNamedVariableRecursive(MmsVariableSpecification* variable, const char* nameId)
 {
+    if (variable == NULL)
+        return NULL;
+
     if (variable->type == MMS_ARRAY)
+    {
+        if (variable->typeSpec.array.elementTypeSpec == NULL)
+            return NULL;
+
         return MmsVariableSpecification_getNamedVariableRecursive(variable->typeSpec.array.elementTypeSpec, nameId);
+    }
 
     const char* separator = strchr(nameId, '$');
 
@@ -216,8 +223,11 @@ MmsVariableSpecification_getNamedVariableRecursive(MmsVariableSpecification* var
 
             for (i = 0; i < variable->typeSpec.structure.elementCount; i++)
             {
-                if (strcmp(variable->typeSpec.structure.elements[i]->name, nameId) == 0) {
-                    return variable->typeSpec.structure.elements[i];
+                MmsVariableSpecification* element = variable->typeSpec.structure.elements[i];
+
+                if (element && element->name && strcmp(element->name, nameId) == 0)
+                {
+                    return element;
                 }
             }
         }
@@ -234,11 +244,13 @@ MmsVariableSpecification_getNamedVariableRecursive(MmsVariableSpecification* var
 
             for (i = 0; i < variable->typeSpec.structure.elementCount; i++)
             {
-                if (strlen(variable->typeSpec.structure.elements[i]->name) == (unsigned) (separator - nameId))
+                MmsVariableSpecification* element = variable->typeSpec.structure.elements[i];
+
+                if (element && element->name && strlen(element->name) == (unsigned)(separator - nameId))
                 {
-                    if (strncmp(variable->typeSpec.structure.elements[i]->name, nameId, separator - nameId) == 0)
+                    if (strncmp(element->name, nameId, separator - nameId) == 0)
                     {
-                        namedVariable = variable->typeSpec.structure.elements[i];
+                        namedVariable = element;
                         break;
                     }
                 }
@@ -252,9 +264,9 @@ MmsVariableSpecification_getNamedVariableRecursive(MmsVariableSpecification* var
                 }
                 else if (namedVariable->type == MMS_ARRAY)
                 {
-                    namedVariable = namedVariable->typeSpec.array.elementTypeSpec;
-
-                    namedVariable = MmsVariableSpecification_getNamedVariableRecursive(namedVariable, separator + 1);
+                    /* returns NULL if elementTypeSpec is NULL (guard at function entry) */
+                    namedVariable = MmsVariableSpecification_getNamedVariableRecursive(
+                        namedVariable->typeSpec.array.elementTypeSpec, separator + 1);
                 }
                 else /* ERROR: request for a child element of a simple (leaf-node) variable */
                     return NULL;
