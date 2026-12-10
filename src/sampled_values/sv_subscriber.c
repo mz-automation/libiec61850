@@ -292,7 +292,8 @@ SVReceiver_start(SVReceiver self)
     else
     {
         if (DEBUG_SV_SUBSCRIBER)
-            printf("SV_SUBSCRIBER: Starting SV receiver failed for interface %s\n", self->interfaceId);
+            printf("SV_SUBSCRIBER: Starting SV receiver failed for interface %s\n",
+                self->interfaceId ? self->interfaceId : "(null)");
     }
 }
 

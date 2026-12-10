@@ -1328,7 +1328,8 @@ GooseReceiver_start(GooseReceiver self)
             if (self->ethSocket)
             {
                 if (DEBUG_GOOSE_SUBSCRIBER)
-                    printf("GOOSE_SUBSCRIBER: GOOSE receiver started for interface %s\n", self->interfaceId);
+                    printf("GOOSE_SUBSCRIBER: GOOSE receiver started for interface %s\n",
+                        self->interfaceId ? self->interfaceId : "(null)");
 
                 Thread_start(self->thread);
 
@@ -1358,7 +1359,8 @@ GooseReceiver_start(GooseReceiver self)
         else
         {
             if (DEBUG_GOOSE_SUBSCRIBER)
-                printf("GOOSE_SUBSCRIBER: Starting GOOSE receiver failed for interface %s\n", self->interfaceId);
+                printf("GOOSE_SUBSCRIBER: Starting GOOSE receiver failed for interface %s\n",
+                    self->interfaceId ? self->interfaceId : "(null)");
         }
     }
 #endif

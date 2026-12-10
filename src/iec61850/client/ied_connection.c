@@ -651,7 +651,8 @@ informationReportHandler(void* parameter, char* domainName, char* variableListNa
     if (value)
     {
         if (DEBUG_IED_CLIENT)
-            printf("IED_CLIENT: received information report for %s\n", variableListName);
+            printf("IED_CLIENT: received information report for %s\n",
+                variableListName ? variableListName : "(no-list-name)");
 
         if (domainName == NULL)
         {
@@ -666,14 +667,17 @@ informationReportHandler(void* parameter, char* domainName, char* variableListNa
                 else
                 {
                     if (DEBUG_IED_CLIENT)
-                        printf("IED_CLIENT: Received unknown variable list report for list: %s\n", variableListName);
+                        printf("IED_CLIENT: Received unknown variable list report for list: %s\n",
+                            variableListName ? variableListName : "(no-list-name)");
                 }
             }
         }
         else
         {
             if (DEBUG_IED_CLIENT)
-                printf("IED_CLIENT: RCVD CommandTermination for %s/%s\n", domainName, variableListName);
+                printf("IED_CLIENT: RCVD CommandTermination for %s/%s\n",
+                    domainName ? domainName : "(no-domain)",
+                    variableListName ? variableListName : "(no-list-name)");
 
             Semaphore_wait(self->clientControlsLock);
 
@@ -699,7 +703,9 @@ informationReportHandler(void* parameter, char* domainName, char* variableListNa
     else
     {
         if (DEBUG_IED_CLIENT)
-            printf("IED_CLIENT: report for %s/%s: value invalid\n", domainName, variableListName);
+            printf("IED_CLIENT: report for %s/%s: value invalid\n",
+                domainName ? domainName : "(no-domain)",
+                variableListName ? variableListName : "(no-list-name)");
     }
 }
 
