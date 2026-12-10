@@ -842,6 +842,9 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
             goto exit_error;
         }
 
+        /* position of the authentication trailer (signature and/or GCM tag) */
+        uint32_t authTrailerPos = payloadEnd;
+
         uint8_t signatureBuffer[128];
 
         /* Check signature */
@@ -925,21 +928,25 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
         /* Check signature and decrypt application layer */
         if (secAlgo != R_SESSION_SEC_ALGO_NONE)
         {
-            /* Check for HMAC tag and length byte */
-            if (payloadEnd + 2 > (uint32_t)msgSize)
+            /* when a signature is present, the GCM tag follows the signature */
+            if (sigAlgo != R_SESSION_SIG_ALGO_NONE)
+                authTrailerPos = payloadEnd + 2 + buffer[payloadEnd + 1]; /* sigLength already validated */
+
+            /* Check for GCM tag and length byte */
+            if (authTrailerPos + 2 > (uint32_t)msgSize)
             {
                 DEBUG_PRINTF("ERROR - truncated GCM trailer");
                 goto exit_error;
             }
 
-            if (buffer[payloadEnd] != 0x85)
+            if (buffer[authTrailerPos] != 0x85)
             {
                 DEBUG_PRINTF("ERROR - invalid GCM tag");
                 goto exit_error;
             }
 
-            uint8_t* mac = buffer + payloadEnd + 2;
-            int macSize = buffer[payloadEnd + 1];
+            uint8_t* mac = buffer + authTrailerPos + 2;
+            int macSize = buffer[authTrailerPos + 1];
 
             /* Validate MAC size (should be 16 for GCM) */
             if (macSize != 16)
@@ -949,7 +956,7 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
             }
 
             /* Check bounds for MAC data */
-            if (payloadEnd + 2 + macSize > (uint32_t)msgSize)
+            if (authTrailerPos + 2 + macSize > (uint32_t)msgSize)
             {
                 DEBUG_PRINTF("ERROR - truncated GCM MAC");
                 goto exit_error;
@@ -1195,9 +1202,34 @@ encodePacket(RSession self, uint8_t payloadType, uint8_t* buffer, int bufPos, RS
         element = element->nextElement;
     }
 
+    int payloadEndPos = bufPos;
+
+    uint8_t gcmTag[16];
+    bool hasGcmTag = false;
+
+    if (self->secAlgo != R_SESSION_SEC_ALGO_NONE)
+    {
+        /* encrypt payload in place (encrypt-then-MAC: the GCM tag is appended
+           after the signature) */
+        int addPartSize = encryptedPartStartPos - startPos;
+        int encryptedPartSize = payloadEndPos - encryptedPartStartPos;
+
+        DEBUG_PRINTF("===> encrypt ====");
+
+        if (RSessionCrypto_gcmEncryptAndTag(self->currentKey, self->currentKeySize, iv, ivSize, buffer + startPos, addPartSize, buffer + encryptedPartStartPos, encryptedPartSize, gcmTag, 16) == false)
+        {
+            DEBUG_PRINTF("ERROR - encryption failed");
+        }
+        else
+        {
+            hasGcmTag = true;
+        }
+    }
+
     if (self->sigAlgo != R_SESSION_SIG_ALGO_NONE)
     {
-        int signatureCoveredLength = bufPos - startPos;
+        /* signature covers the header and the (encrypted) payload */
+        int signatureCoveredLength = payloadEndPos - startPos;
 
         DEBUG_PRINTF("Signature: %i", signatureCoveredLength);
 
@@ -1215,7 +1247,6 @@ encodePacket(RSession self, uint8_t payloadType, uint8_t* buffer, int bufPos, RS
         {
             buffer[bufPos++] = 0x85;
             buffer[bufPos++] = 16;
-            //buffer[bufPos++] = 0x20; /* 32 octets */
 
             RSessionCrypto_createHMAC(buffer + startPos, signatureCoveredLength, self->currentKey, self->currentKeySize, buffer + bufPos, 16);
 
@@ -1227,32 +1258,13 @@ encodePacket(RSession self, uint8_t payloadType, uint8_t* buffer, int bufPos, RS
         }
     }
 
-    int payloadEndPos = bufPos;
-
-    if (self->secAlgo != R_SESSION_SEC_ALGO_NONE)
+    if (hasGcmTag)
     {
-        /* create signature and encrypt payload */
-
+        /* append GCM tag after the signature */
         buffer[bufPos++] = 0x85;
         buffer[bufPos++] = 16;
-
-        int addPartSize = encryptedPartStartPos - startPos;
-        int encryptedPartSize = payloadEndPos - encryptedPartStartPos;
-
-#if (DEBUG_RSESSION == 1)
-        printBuffer(buffer + startPos, bufPos - startPos);
-#endif
-
-        DEBUG_PRINTF("===> encrypt ====");
-
-        if (RSessionCrypto_gcmEncryptAndTag(self->currentKey, self->currentKeySize, iv, ivSize, buffer + startPos, addPartSize, buffer + encryptedPartStartPos, encryptedPartSize, buffer + bufPos, 16) == false)
-        {
-            DEBUG_PRINTF("ERROR - encryption failed");
-        }
-        else
-        {
-            bufPos += 16;
-        }
+        memcpy(buffer + bufPos, gcmTag, 16);
+        bufPos += 16;
     }
 
     self->spduNumber++;
@@ -1384,6 +1396,25 @@ RSessionError
 RSession_addKey(RSession self, uint32_t keyId, uint8_t* key, int keyLength, RSecurityAlgorithm secAlgo, RSignatureAlgorithm sigAlgo)
 {
     if (keyId == 0 || key == NULL || keyLength <= 0 || keyLength > R_SESSION_MAX_KEY_SIZE)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    /* validate algorithm identifiers */
+    if (secAlgo < R_SESSION_SEC_ALGO_NONE || secAlgo > R_SESSION_SEC_ALGO_AES_256_GCM)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    if (sigAlgo < R_SESSION_SIG_ALGO_NONE || sigAlgo > R_SESSION_SIG_ALGO_HMAC_SHA3_256)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    /* AES-GCM is an authenticated encryption algorithm (AEAD) - combining it
+       with an additional signature algorithm is not supported */
+    if (secAlgo != R_SESSION_SEC_ALGO_NONE && sigAlgo != R_SESSION_SIG_ALGO_NONE)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    /* enforce key size matching the encryption algorithm */
+    if (secAlgo == R_SESSION_SEC_ALGO_AES_128_GCM && keyLength != 16)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    if (secAlgo == R_SESSION_SEC_ALGO_AES_256_GCM && keyLength != 32)
         return R_SESSION_ERROR_INVALID_KEY;
 
     Semaphore_wait(self->keyListLock);
