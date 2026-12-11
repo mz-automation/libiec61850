@@ -2284,6 +2284,16 @@ MmsMapping_create(IedModel* model, IedServer iedServer)
 
     self->attributeAccessHandlers = LinkedList_create();
 
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    self->reportThreadRunningLock = Semaphore_create(1);
+
+    if (self->reportThreadRunningLock == NULL)
+    {
+        MmsMapping_destroy(self);
+        return NULL;
+    }
+#endif
+
     /* create data model specification */
     self->mmsDevice = createMmsModelFromIedModel(self, model);
 
@@ -2323,7 +2333,7 @@ MmsMapping_destroy(MmsMapping* self)
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
     if (self->reportWorkerThread)
     {
-        self->reportThreadRunning = false;
+        MmsMapping_setReportThreadRunning(self, false);
         Thread_destroy(self->reportWorkerThread);
     }
 #endif
@@ -2393,6 +2403,9 @@ MmsMapping_destroy(MmsMapping* self)
 #endif
 
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
+    if (self->reportThreadRunningLock)
+        Semaphore_destroy(self->reportThreadRunningLock);
+
     Semaphore_destroy(self->isModelLockedMutex);
 #endif
 
@@ -5028,6 +5041,24 @@ IedServer_performPeriodicTasks(IedServer self)
 }
 
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
+bool
+MmsMapping_isReportThreadRunning(MmsMapping* self)
+{
+    Semaphore_wait(self->reportThreadRunningLock);
+    bool running = self->reportThreadRunning;
+    Semaphore_post(self->reportThreadRunningLock);
+
+    return running;
+}
+
+void
+MmsMapping_setReportThreadRunning(MmsMapping* self, bool running)
+{
+    Semaphore_wait(self->reportThreadRunningLock);
+    self->reportThreadRunning = running;
+    Semaphore_post(self->reportThreadRunningLock);
+}
+
 /* single worker thread for all enabled GOOSE and report control blocks */
 static void*
 eventWorkerThread(MmsMapping* self)
@@ -5040,7 +5071,7 @@ eventWorkerThread(MmsMapping* self)
 
         Thread_sleep(1); /* hand-over control to other threads */
 
-        running = self->reportThreadRunning;
+        running = MmsMapping_isReportThreadRunning(self);
     }
 
     if (DEBUG_IED_SERVER)
@@ -5052,7 +5083,7 @@ eventWorkerThread(MmsMapping* self)
 void
 MmsMapping_startEventWorkerThread(MmsMapping* self)
 {
-    self->reportThreadRunning = true;
+    MmsMapping_setReportThreadRunning(self, true);
 
     Thread thread = Thread_create((ThreadExecutionFunction)eventWorkerThread, self, false);
 
@@ -5066,9 +5097,9 @@ MmsMapping_startEventWorkerThread(MmsMapping* self)
 void
 MmsMapping_stopEventWorkerThread(MmsMapping* self)
 {
-    if (self->reportThreadRunning)
+    if (MmsMapping_isReportThreadRunning(self))
     {
-        self->reportThreadRunning = false;
+        MmsMapping_setReportThreadRunning(self, false);
 
         if (self->reportWorkerThread)
         {

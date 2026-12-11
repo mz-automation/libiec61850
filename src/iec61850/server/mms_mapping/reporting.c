@@ -2940,6 +2940,9 @@ exit_function_only_tracking:
 static void
 Reporting_disableReportControlInstance(MmsMapping* self, ReportControl* rc)
 {
+    /* Serialize state changes and buffer purging with report-event processing. */
+    ReportControl_lockNotify(rc);
+
     if (rc->enabled)
     {
         if (self->rcbEventHandler)
@@ -3016,6 +3019,8 @@ Reporting_disableReportControlInstance(MmsMapping* self, ReportControl* rc)
     copyRCBValuesToTrackingObject(self, rc);
     updateGenericTrackingObjectValues(self, rc, IEC61850_SERVICE_TYPE_INTERNAL_CHANGE, DATA_ACCESS_ERROR_SUCCESS);
 #endif /* (CONFIG_IEC61850_SERVICE_TRACKING == 1) */
+
+    ReportControl_unlockNotify(rc);
 }
 
 void

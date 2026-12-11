@@ -82,6 +82,14 @@ MmsMapping_installHandlers(MmsMapping* self);
 LIB61850_INTERNAL void
 MmsMapping_destroy(MmsMapping* mapping);
 
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+LIB61850_INTERNAL bool
+MmsMapping_isReportThreadRunning(MmsMapping* self);
+
+LIB61850_INTERNAL void
+MmsMapping_setReportThreadRunning(MmsMapping* self, bool running);
+#endif
+
 LIB61850_INTERNAL void
 MmsMapping_startEventWorkerThread(MmsMapping* self);
 

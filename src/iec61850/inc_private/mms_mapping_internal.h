@@ -304,6 +304,7 @@ struct sMmsMapping {
 #endif
 
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore reportThreadRunningLock;
     bool reportThreadRunning;
     Thread reportWorkerThread;
 #endif
