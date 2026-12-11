@@ -606,6 +606,14 @@ MmsValue_encodeMmsData(MmsValue* self, uint8_t* buffer, int bufPos, bool encode)
 
     case MMS_FLOAT:
         {
+            if (self->value.floatingPoint.formatWidth > 64)
+            {
+                if (DEBUG_MMS_SERVER)
+                    printf("MmsValue_encodeMmsData: error unsupported float size!\n");
+                size = 0;
+                break;
+            }
+
             int floatSize = (self->value.floatingPoint.formatWidth / 8) + 1;
 
             if (encode) {
@@ -619,12 +627,14 @@ MmsValue_encodeMmsData(MmsValue* self, uint8_t* buffer, int bufPos, bool encode)
                 size = floatSize + 2; /* 2 for tag and length */
         }
         break;
+
     case MMS_STRING:
         if (encode)
             bufPos = BerEncoder_encodeStringWithTag(0x90, self->value.visibleString.buf, buffer, bufPos);
         else
             size = BerEncoder_determineEncodedStringSize(self->value.visibleString.buf);
         break;
+
     default:
         if (DEBUG_MMS_SERVER)
             printf("MmsValue_encodeMmsData: error unsupported type!\n");

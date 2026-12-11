@@ -128,6 +128,12 @@ createTypeSpecification(TypeSpecification_t* asnTypeSpec)
         typeSpec->typeSpec.unsignedInteger = asnTypeSpec->choice.Unsigned;
         break;
     case TypeSpecification_PR_floatingpoint:
+        if (asnTypeSpec->choice.floatingpoint.formatwidth > 64)
+        {
+            GLOBAL_FREEMEM(typeSpec);
+            return NULL;
+        }
+
         typeSpec->type = MMS_FLOAT;
         typeSpec->typeSpec.floatingpoint.exponentWidth = asnTypeSpec->choice.floatingpoint.exponentwidth;
         typeSpec->typeSpec.floatingpoint.formatWidth = asnTypeSpec->choice.floatingpoint.formatwidth;
