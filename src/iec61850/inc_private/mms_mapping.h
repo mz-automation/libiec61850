@@ -102,6 +102,12 @@ MmsMapping_createDataSetByNamedVariableList(MmsMapping* self, MmsNamedVariableLi
 LIB61850_INTERNAL void
 MmsMapping_triggerReportObservers(MmsMapping* self, MmsValue* value, int flag);
 
+#if ((CONFIG_IEC61850_REPORT_SERVICE == 1) || (CONFIG_INCLUDE_GOOSE_SUPPORT == 1))
+/* The caller must keep the dataset and its values stable during lookup. */
+LIB61850_INTERNAL bool
+DataSet_isMemberValue(DataSet* dataSet, MmsValue* value, int* index);
+#endif
+
 LIB61850_INTERNAL void
 MmsMapping_triggerLogging(MmsMapping* self, MmsValue* value, LogInclusionFlag flag);
 

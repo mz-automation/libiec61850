@@ -4645,7 +4645,7 @@ isMemberValueRecursive(MmsValue* container, MmsValue* value)
 
 #if ((CONFIG_IEC61850_REPORT_SERVICE == 1) || (CONFIG_INCLUDE_GOOSE_SUPPORT == 1))
 
-static bool
+bool
 DataSet_isMemberValue(DataSet* dataSet, MmsValue* value, int* index)
 {
     int i = 0;
@@ -4815,33 +4815,7 @@ MmsMapping_triggerReportObservers(MmsMapping* self, MmsValue* value, int flag)
     {
         ReportControl* rc = (ReportControl*)element->data;
 
-        if (rc->enabled || (rc->buffered && rc->dataSet != NULL))
-        {
-            int index;
-
-            switch (flag)
-            {
-            case REPORT_CONTROL_VALUE_UPDATE:
-                if ((rc->triggerOps & TRG_OPT_DATA_UPDATE) == 0)
-                    continue;
-                break;
-            case REPORT_CONTROL_VALUE_CHANGED:
-                if ((rc->triggerOps & TRG_OPT_DATA_CHANGED) == 0)
-                    continue;
-                break;
-            case REPORT_CONTROL_QUALITY_CHANGED:
-                if ((rc->triggerOps & TRG_OPT_QUALITY_CHANGED) == 0)
-                    continue;
-                break;
-            default:
-                continue;
-            }
-
-            if (DataSet_isMemberValue(rc->dataSet, value, &index))
-            {
-                ReportControl_valueUpdated(rc, index, flag, modelLocked);
-            }
-        }
+        ReportControl_valueUpdated(rc, value, flag, modelLocked);
     }
 
     if (modelLocked == false)

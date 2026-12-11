@@ -4631,9 +4631,35 @@ Reporting_processReportEventsAfterUnlock(MmsMapping* self)
 }
 
 void
-ReportControl_valueUpdated(ReportControl* self, int dataSetEntryIndex, int flag, bool modelLocked)
+ReportControl_valueUpdated(ReportControl* self, MmsValue* value, int flag, bool modelLocked)
 {
     ReportControl_lockNotify(self);
+
+    if ((self->enabled || (self->buffered && self->dataSet != NULL)) == false)
+        goto exit_function;
+
+    switch (flag)
+    {
+    case REPORT_CONTROL_VALUE_UPDATE:
+        if ((self->triggerOps & TRG_OPT_DATA_UPDATE) == 0)
+            goto exit_function;
+        break;
+    case REPORT_CONTROL_VALUE_CHANGED:
+        if ((self->triggerOps & TRG_OPT_DATA_CHANGED) == 0)
+            goto exit_function;
+        break;
+    case REPORT_CONTROL_QUALITY_CHANGED:
+        if ((self->triggerOps & TRG_OPT_QUALITY_CHANGED) == 0)
+            goto exit_function;
+        break;
+    default:
+        goto exit_function;
+    }
+
+    int dataSetEntryIndex;
+
+    if (DataSet_isMemberValue(self->dataSet, value, &dataSetEntryIndex) == false)
+        goto exit_function;
 
     if (self->inclusionFlags[dataSetEntryIndex] & flag)
     {
@@ -4672,6 +4698,7 @@ ReportControl_valueUpdated(ReportControl* self, int dataSetEntryIndex, int flag,
 
     self->triggered = true;
 
+exit_function:
     ReportControl_unlockNotify(self);
 }
 
