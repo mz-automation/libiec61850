@@ -3015,12 +3015,13 @@ Reporting_disableReportControlInstance(MmsMapping* self, ReportControl* rc)
         }
     }
 
+    ReportControl_unlockNotify(rc);
+
+    /* Tracking attribute updates can re-enter report notification processing. */
 #if (CONFIG_IEC61850_SERVICE_TRACKING == 1)
     copyRCBValuesToTrackingObject(self, rc);
     updateGenericTrackingObjectValues(self, rc, IEC61850_SERVICE_TYPE_INTERNAL_CHANGE, DATA_ACCESS_ERROR_SUCCESS);
 #endif /* (CONFIG_IEC61850_SERVICE_TRACKING == 1) */
-
-    ReportControl_unlockNotify(rc);
 }
 
 void
