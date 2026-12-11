@@ -481,7 +481,8 @@ handleConfirmedErrorPdu(
                 Semaphore_wait(self->server->fileUploadTasks[i].taskLock);
 #endif
 
-                if (self->server->fileUploadTasks[i].state != MMS_FILE_UPLOAD_STATE_NOT_USED)
+                if (self->server->fileUploadTasks[i].state != MMS_FILE_UPLOAD_STATE_NOT_USED &&
+                    (self->server->fileUploadTasks[i].connection == self))
                 {
                     if (self->server->fileUploadTasks[i].lastRequestInvokeId == invokeId)
                     {
