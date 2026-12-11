@@ -2,7 +2,7 @@
  *
  * \section intro_sec Introduction
  *
- * This is the reference manual of libIEC61850 (version 1.6.2).
+ * This is the reference manual of libIEC61850 (version 1.6.3).
  *
  * libiec61850 is an open-source (GPLv3) implementation of an IEC 61850 client and server library implementing
  * the protocols MMS, GOOSE, SV, and R-Session. It is implemented in C (according to the C99 standard)
