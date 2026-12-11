@@ -886,7 +886,8 @@ exit_function:
     else
     {
         if (DEBUG_ISO_CLIENT)
-            printf("ISO_CLIENT: Started async connect to %s:%i\n", self->parameters->hostname, self->parameters->tcpPort);
+            printf("ISO_CLIENT: Started async connect to %s:%i\n",
+                self->parameters->hostname ? self->parameters->hostname : "unknown-host", self->parameters->tcpPort);
 
 #if (CONFIG_MMS_SUPPORT_TLS == 1)
 

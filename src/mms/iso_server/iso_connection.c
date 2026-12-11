@@ -672,7 +672,7 @@ IsoConnection_create(Socket socket, IsoServer isoServer, bool isSingleThread)
 #endif
 
         if (DEBUG_ISO_SERVER)
-            printf("ISO_SERVER: IsoConnection: Start to handle connection for client %s\n", self->clientAddress);
+            printf("ISO_SERVER: IsoConnection: Start to handle connection for client %s\n", self->clientAddress ? self->clientAddress : "unknown");
 
 #if (CONFIG_MMS_SINGLE_THREADED == 0)
 #if (CONFIG_MMS_THREADLESS_STACK == 0)

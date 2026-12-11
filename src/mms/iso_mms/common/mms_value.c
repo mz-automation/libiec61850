@@ -2042,10 +2042,10 @@ MmsValue_setVisibleString(MmsValue* self, const char* string)
 const char*
 MmsValue_toString(MmsValue* self)
 {
-    if ((self->type == MMS_VISIBLE_STRING) || (self->type == MMS_STRING))
-        return self->value.visibleString.buf;
+    if (self && ((self->type == MMS_VISIBLE_STRING) || (self->type == MMS_STRING)))
+        return (self->value.visibleString.buf ? self->value.visibleString.buf : "");
 
-    return NULL;
+    return "";
 }
 
 int

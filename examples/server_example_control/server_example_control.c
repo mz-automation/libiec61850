@@ -12,13 +12,13 @@
 
 #include "static_model.h"
 
-static int running = 0;
+static bool running = false;
 static IedServer iedServer = NULL;
 
 void
 sigint_handler(int signalId)
 {
-    running = 0;
+    running = false;
 }
 
 static CheckHandlerResult
@@ -26,10 +26,14 @@ checkHandler(ControlAction action, void* parameter, MmsValue* ctlVal, bool test,
 {
     ClientConnection clientCon = ControlAction_getClientConnection(action);
 
-    if (clientCon) {
-        printf("Control from client %s\n", ClientConnection_getPeerAddress(clientCon));
+    if (clientCon)
+    {
+        const char* peerAddress = ClientConnection_getPeerAddress(clientCon);
+
+        printf("Control from client %s\n", peerAddress ? peerAddress : "unknown");
     }
-    else {
+    else
+    {
         printf("clientCon == NULL\n");
     }
 
@@ -71,29 +75,37 @@ controlHandlerForBinaryOutput(ControlAction action, void* parameter, MmsValue* v
 
     ClientConnection clientCon = ControlAction_getClientConnection(action);
 
-    if (clientCon) {
-        printf("Control from client %s\n", ClientConnection_getPeerAddress(clientCon));
+    if (clientCon)
+    {
+        const char* peerAddress = ClientConnection_getPeerAddress(clientCon);
+
+        printf("Control from client %s\n", peerAddress ? peerAddress : "unknown");
     }
-    else {
+    else
+    {
         printf("clientCon == NULL!\n");
     }
 
-    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO1) {
+    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO1)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO1_t, timestamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO1_stVal, value);
     }
 
-    else if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO2) {
+    else if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO2)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO2_t, timestamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO2_stVal, value);
     }
 
-    else if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO3) {
+    else if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO3)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO3_t, timestamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO3_stVal, value);
     }
 
-    else if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO4) {
+    else if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO4)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO4_t, timestamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO4_stVal, value);
     }
@@ -117,7 +129,8 @@ writeAccessHandler (DataAttribute* dataAttribute, MmsValue* value, ClientConnect
 
         return DATA_ACCESS_ERROR_SUCCESS;
     }
-    else {
+    else
+    {
         return DATA_ACCESS_ERROR_OBJECT_VALUE_INVALID;
     }
 }
@@ -128,9 +141,8 @@ main(int argc, char** argv)
     iedServer = IedServer_create(&iedModel);
     int tcpPort = 102;
 
-    if (argc > 1) {
+    if (argc > 1)
         tcpPort = atoi(argv[1]);
-    }
 
     IedServer_setControlHandler(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO1,
             (ControlHandler) controlHandlerForBinaryOutput,
@@ -176,17 +188,19 @@ main(int argc, char** argv)
     /* MMS server will be instructed to start listening to client connections. */
     IedServer_start(iedServer, tcpPort);
 
-    if (!IedServer_isRunning(iedServer)) {
+    if (!IedServer_isRunning(iedServer))
+    {
         printf("Starting server failed! Exit.\n");
         IedServer_destroy(iedServer);
         exit(-1);
     }
 
-    running = 1;
+    running = true;
 
     signal(SIGINT, sigint_handler);
 
-    while (running) {
+    while (running)
+    {
         Thread_sleep(1);
     }
 

@@ -1,13 +1,13 @@
 /*
-* client_example_ClientGooseControlAsync.c
-*
-* This example is intended to be used with server_example_goose.
-*/
+ * client_example_ClientGooseControlAsync.c
+ *
+ * This example is intended to be used with server_example_goose.
+ */
 
 #include "iec61850_client.h"
 
-#include <stdlib.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "hal_thread.h"
 
@@ -21,20 +21,21 @@ getGoCBValuesHandler(uint32_t invokeId, void* parameter, IedClientError err, Cli
         if (goCB)
         {
             printf("Access to GoCB\n");
-			
+
             bool GoEna = ClientGooseControlBlock_getGoEna(goCB);
             printf("GoEna Value : % d\n", GoEna);
 
             const char* id = ClientGooseControlBlock_getGoID(goCB);
-            printf("GoID Value: %s\n", id);
+            printf("GoID Value: %s\n", id ? id : "(null)");
 
             const char* datset = ClientGooseControlBlock_getDatSet(goCB);
-            printf("GoDatset Value: %s\n", datset);
+            printf("GoDatset Value: %s\n", datset ? datset : "(null)");
 
             GOCB = goCB;
         }
     }
-    else {
+    else
+    {
         printf("Failed to get GoCV values (err=%i)\n", err);
     }
 }
@@ -42,10 +43,12 @@ getGoCBValuesHandler(uint32_t invokeId, void* parameter, IedClientError err, Cli
 static void
 genericServiceHandler(uint32_t invokeId, void* parameter, IedClientError err)
 {
-    if (err == IED_ERROR_OK) {
+    if (err == IED_ERROR_OK)
+    {
         printf("Set GoCB Values successful");
     }
-    else {
+    else
+    {
         printf("Error triggering a report (code: %i)\n", err);
     }
 }
@@ -85,15 +88,19 @@ main(int argc, char** argv)
         }
 
         if (success)
-        {	
+        {
             /*Read GoCB Values*/
-            IedConnection_getGoCBValuesAsync(con, &error, "simpleIOGenericIO/LLN0.gcbEvents", NULL, getGoCBValuesHandler, NULL);
+            IedConnection_getGoCBValuesAsync(con, &error, "simpleIOGenericIO/LLN0.gcbEvents", NULL,
+                                             getGoCBValuesHandler, NULL);
 
-            if (error != IED_ERROR_OK) {
+            if (error != IED_ERROR_OK)
+            {
                 printf("getGoCBValues service error! %i\n", error);
             }
 
-            while (GOCB == NULL) {}
+            while (GOCB == NULL)
+            {
+            }
 
             if (GOCB != NULL)
             {
@@ -103,14 +110,18 @@ main(int argc, char** argv)
                 ClientGooseControlBlock_setGoEna(GOCB, false);
 
                 /*Update Go CB Values to server (Throws error because only GoEna is writeable)*/
-                IedConnection_setGoCBValuesAsync(con, &error, GOCB, GOCB_ELEMENT_GO_ID | GOCB_ELEMENT_DATSET | GOCB_ELEMENT_GO_ENA, true, genericServiceHandler, NULL);
-				
-                if (error != IED_ERROR_OK) {
+                IedConnection_setGoCBValuesAsync(con, &error, GOCB,
+                                                 GOCB_ELEMENT_GO_ID | GOCB_ELEMENT_DATSET | GOCB_ELEMENT_GO_ENA, true,
+                                                 genericServiceHandler, NULL);
+
+                if (error != IED_ERROR_OK)
+                {
                     printf("setGoCBValues service error: %i\n", error);
                 }
 
                 /*Test to see if the values were updated correctly on the server*/
-                IedConnection_getGoCBValuesAsync(con, &error, "simpleIOGenericIO/LLN0.gcbEvents", NULL, getGoCBValuesHandler, NULL);
+                IedConnection_getGoCBValuesAsync(con, &error, "simpleIOGenericIO/LLN0.gcbEvents", NULL,
+                                                 getGoCBValuesHandler, NULL);
 
                 ClientGooseControlBlock_destroy(GOCB);
             }
@@ -132,7 +143,8 @@ main(int argc, char** argv)
             }
         }
     }
-    else {
+    else
+    {
         printf("Failed to connect to %s:%i\n", hostname, tcpPort);
     }
 

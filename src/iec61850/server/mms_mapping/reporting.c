@@ -2203,7 +2203,10 @@ Reporting_RCBWriteAccessHandler(MmsMapping* self, ReportControl* rc, const char*
             }
 
             if (DEBUG_IED_SERVER)
-                printf("IED_SERVER: Activate report for client %s\n", MmsServerConnection_getClientAddress(connection));
+            {
+                const char* clientAddress = MmsServerConnection_getClientAddress(connection);
+                printf("IED_SERVER: Activate report for client %s\n", clientAddress ? clientAddress : "unknown");
+            }
 
             if (updateReportDataset(self, rc, NULL, connection))
             {
@@ -2294,8 +2297,12 @@ Reporting_RCBWriteAccessHandler(MmsMapping* self, ReportControl* rc, const char*
             }
 
             if (DEBUG_IED_SERVER)
+            {
+                const char* clientAddress = MmsServerConnection_getClientAddress(connection);
+
                 printf("IED_SERVER: Deactivate report for client %s\n",
-                       MmsServerConnection_getClientAddress(connection));
+                       clientAddress ? clientAddress : "(unknown)");
+            }
 
             if (rc->buffered)
             {

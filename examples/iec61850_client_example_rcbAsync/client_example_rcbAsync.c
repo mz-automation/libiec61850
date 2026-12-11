@@ -6,8 +6,8 @@
 
 #include "iec61850_client.h"
 
-#include <stdlib.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "hal_thread.h"
 
@@ -26,12 +26,14 @@ printValue(char* name, MmsValue* value)
 static void
 readObjectHandler(uint32_t invokeId, void* parameter, IedClientError err, MmsValue* value)
 {
-    if (err == IED_ERROR_OK) {
+    if (err == IED_ERROR_OK)
+    {
         printValue((char*)parameter, value);
 
         MmsValue_delete(value);
     }
-    else {
+    else
+    {
         printf("Failed to read object %s (err=%i)\n", (char*)parameter, err);
     }
 }
@@ -39,22 +41,26 @@ readObjectHandler(uint32_t invokeId, void* parameter, IedClientError err, MmsVal
 static void
 readDataSetHandler(uint32_t invokeId, void* parameter, IedClientError err, ClientDataSet dataSet)
 {
-    if (err == IED_ERROR_OK) {
+    if (err == IED_ERROR_OK)
+    {
         clientDataSet = dataSet;
         printf("Data set has %d entries\n", ClientDataSet_getDataSetSize(dataSet));
 
         MmsValue* values = ClientDataSet_getValues(dataSet);
 
-        if (MmsValue_getType(values) == MMS_ARRAY) {
+        if (MmsValue_getType(values) == MMS_ARRAY)
+        {
             int i;
 
-            for (i = 0; i < MmsValue_getArraySize(values); i++) {
+            for (i = 0; i < MmsValue_getArraySize(values); i++)
+            {
                 printf(" [%i]", i);
                 printValue("", MmsValue_getElement(values, i));
             }
         }
     }
-    else {
+    else
+    {
         printf("Failed to read data set (err=%i\n", err);
     }
 }
@@ -67,32 +73,36 @@ reportCallbackFunction(void* parameter, ClientReport report)
 
     int i;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 4; i++)
+    {
         ReasonForInclusion reason = ClientReport_getReasonForInclusion(report, i);
 
-        if (reason != IEC61850_REASON_NOT_INCLUDED) {
+        if (reason != IEC61850_REASON_NOT_INCLUDED)
+        {
             printf(" GGIO1.SPCSO%i.stVal: %i (included for reason %i)\n", i,
-                MmsValue_getBoolean(MmsValue_getElement(dataSetValues, i)), reason);
+                   MmsValue_getBoolean(MmsValue_getElement(dataSetValues, i)), reason);
         }
     }
 }
 
 static void
-getRCBValuesHandler(uint32_t invokeId, void* parameter, IedClientError err, ClientReportControlBlock rcb) 
+getRCBValuesHandler(uint32_t invokeId, void* parameter, IedClientError err, ClientReportControlBlock rcb)
 {
-    if (err == IED_ERROR_OK) {
-		
-        if (rcb) {
+    if (err == IED_ERROR_OK)
+    {
+        if (rcb)
+        {
             bool rptEna = ClientReportControlBlock_getRptEna(rcb);
             printf("RptEna = %i\n", rptEna);
 
-            const char* RptId = ClientReportControlBlock_getRptId(rcb);
-            printf("RptID = %s\n", RptId);
-			
+            const char* rptId = ClientReportControlBlock_getRptId(rcb);
+            printf("RptID = %s\n", rptId ? rptId : "(null)");
+
             RCB = rcb;
         }
     }
-    else{
+    else
+    {
         printf("Failed to get RCB Values (err=%i)\n", err);
     }
 };
@@ -100,15 +110,19 @@ getRCBValuesHandler(uint32_t invokeId, void* parameter, IedClientError err, Clie
 static void
 genericServiceHandler(uint32_t invokeId, void* parameter, IedClientError err)
 {
-    if (err == IED_ERROR_OK) {
+    if (err == IED_ERROR_OK)
+    {
         printf("Success triggering a GI report\n");
     }
-    else {
+    else
+    {
         printf("Error triggering a GI report (code: %i)\n", err);
     }
 }
 
-int main(int argc, char** argv) {
+int
+main(int argc, char** argv)
+{
 
     char* hostname;
     int tcpPort = 102;
@@ -125,13 +139,15 @@ int main(int argc, char** argv) {
     IedConnection con = IedConnection_create();
 
     IedConnection_connectAsync(con, &error, hostname, tcpPort);
-	
-    if (error == IED_ERROR_OK) {
+
+    if (error == IED_ERROR_OK)
+    {
         bool success = true;
 
-        while (IedConnection_getState(con) != IED_STATE_CONNECTED) {
-			
-            if (IedConnection_getState(con) == IED_STATE_CLOSED) {
+        while (IedConnection_getState(con) != IED_STATE_CONNECTED)
+        {
+            if (IedConnection_getState(con) == IED_STATE_CLOSED)
+            {
                 success = false;
                 break;
             }
@@ -139,44 +155,57 @@ int main(int argc, char** argv) {
             Thread_sleep(10);
         }
 
-        if (success) {
-
+        if (success)
+        {
             /*read measurement value from server*/
-            IedConnection_readObjectAsync(con, &error, "simpleIOGenericIO/GGIO1.AnIn1.mag.f", IEC61850_FC_MX, readObjectHandler, "simpleIOGenericIO/GGIO1.AnIn2.mag.f");
+            IedConnection_readObjectAsync(con, &error, "simpleIOGenericIO/GGIO1.AnIn1.mag.f", IEC61850_FC_MX,
+                                          readObjectHandler, "simpleIOGenericIO/GGIO1.AnIn2.mag.f");
 
-            if (error != IED_ERROR_OK) {
+            if (error != IED_ERROR_OK)
+            {
                 printf("read object error %i\n", error);
             }
 
             /*read data set*/
-            IedConnection_readDataSetValuesAsync(con, &error, "simpleIOGenericIO/LLN0.Events", NULL, readDataSetHandler, NULL);
+            IedConnection_readDataSetValuesAsync(con, &error, "simpleIOGenericIO/LLN0.Events", NULL, readDataSetHandler,
+                                                 NULL);
 
-            if (error != IED_ERROR_OK) {
+            if (error != IED_ERROR_OK)
+            {
                 printf("read data set error %i\n", error);
             }
-			
+
             /* Read RCB values from server*/
-            IedConnection_getRCBValuesAsync(con, &error, "simpleIOGenericIO/LLN0.RP.EventsRCB01", NULL, getRCBValuesHandler, NULL);
-			
-            if (error != IED_ERROR_OK) {
+            IedConnection_getRCBValuesAsync(con, &error, "simpleIOGenericIO/LLN0.RP.EventsRCB01", NULL,
+                                            getRCBValuesHandler, NULL);
+
+            if (error != IED_ERROR_OK)
+            {
                 printf("getRCBValues service error! %i\n", error);
             }
 
-            while (RCB == NULL) {}
+            while (RCB == NULL)
+            {
+            }
 
-            if (RCB != NULL) {
-
+            if (RCB != NULL)
+            {
                 /*Set RCB Values locally*/
                 ClientReportControlBlock_setResv(RCB, true);
                 ClientReportControlBlock_setTrgOps(RCB, TRG_OPT_DATA_CHANGED | TRG_OPT_QUALITY_CHANGED | TRG_OPT_GI);
-                ClientReportControlBlock_setDataSetReference(RCB, "simpleIOGenericIO/LLN0$Events"); /* NOTE the "$" instead of "." ! */
+                ClientReportControlBlock_setDataSetReference(
+                    RCB, "simpleIOGenericIO/LLN0$Events"); /* NOTE the "$" instead of "." ! */
                 ClientReportControlBlock_setRptEna(RCB, true);
                 ClientReportControlBlock_setGI(RCB, true);
 
                 /*Set RCB Values to server*/
-                IedConnection_setRCBValuesAsync(con, &error, RCB, RCB_ELEMENT_RESV | RCB_ELEMENT_DATSET | RCB_ELEMENT_TRG_OPS | RCB_ELEMENT_RPT_ENA | RCB_ELEMENT_GI, true, genericServiceHandler, NULL);
+                IedConnection_setRCBValuesAsync(con, &error, RCB,
+                                                RCB_ELEMENT_RESV | RCB_ELEMENT_DATSET | RCB_ELEMENT_TRG_OPS |
+                                                    RCB_ELEMENT_RPT_ENA | RCB_ELEMENT_GI,
+                                                true, genericServiceHandler, NULL);
 
-                if (error != IED_ERROR_OK) {
+                if (error != IED_ERROR_OK)
+                {
                     printf("setRCBValues service error!\n");
                 }
 
@@ -190,34 +219,38 @@ int main(int argc, char** argv) {
                     printf("Error triggering a GI report (code: %i)\n", error);
 
                 Thread_sleep(60000);
-				
+
                 /*Disable Reporting*/
                 ClientReportControlBlock_setRptEna(RCB, false);
-                IedConnection_setRCBValuesAsync(con, &error, RCB, RCB_ELEMENT_RPT_ENA, true, genericServiceHandler, NULL);
+                IedConnection_setRCBValuesAsync(con, &error, RCB, RCB_ELEMENT_RPT_ENA, true, genericServiceHandler,
+                                                NULL);
 
                 if (error != IED_ERROR_OK)
                     printf("disable reporting failed (code: %i)\n", error);
 
                 ClientDataSet_destroy(clientDataSet);
                 ClientReportControlBlock_destroy(RCB);
-				
             }
         }
-		
+
         Thread_sleep(50000);
-		
+
         IedConnection_releaseAsync(con, &error);
 
-        if (error != IED_ERROR_OK) {
+        if (error != IED_ERROR_OK)
+        {
             printf("Release returned error: %d\n", error);
         }
-        else {
-            while (IedConnection_getState(con) != IED_STATE_CLOSED) {
+        else
+        {
+            while (IedConnection_getState(con) != IED_STATE_CLOSED)
+            {
                 Thread_sleep(10);
             }
         }
     }
-    else {
+    else
+    {
         printf("Failed to connect to %s:%i\n", hostname, tcpPort);
     }
 
