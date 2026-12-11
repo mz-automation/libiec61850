@@ -14,13 +14,13 @@
 
 #include "static_model.h"
 
-static int running = 0;
+static bool running = false;
 static IedServer iedServer = NULL;
 
 void
 sigint_handler(int signalId)
 {
-    running = 0;
+    running = false;
 }
 
 static const char*
@@ -61,7 +61,8 @@ controlHandlerForBinaryOutput(ControlAction action, void* parameter, MmsValue* v
     if (test)
         return CONTROL_RESULT_FAILED;
 
-    if (MmsValue_getType(value) == MMS_BOOLEAN) {
+    if (MmsValue_getType(value) == MMS_BOOLEAN)
+    {
         printf("received binary control command: ");
 
         if (MmsValue_getBoolean(value))
@@ -74,22 +75,26 @@ controlHandlerForBinaryOutput(ControlAction action, void* parameter, MmsValue* v
 
     uint64_t timeStamp = Hal_getTimeInMs();
 
-    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO1) {
+    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO1)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO1_t, timeStamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO1_stVal, value);
     }
 
-    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO2) {
+    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO2)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO2_t, timeStamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO2_stVal, value);
     }
 
-    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO3) {
+    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO3)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO3_t, timeStamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO3_stVal, value);
     }
 
-    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO4) {
+    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO4)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO4_t, timeStamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO4_stVal, value);
     }
@@ -116,7 +121,8 @@ controlBlockAccessHandler(void* parameter, ClientConnection connection, ACSIClas
 
     return false;
     /* allow only read access to LCBs */
-    if (acsiClass == ACSI_CLASS_LCB) {
+    if (acsiClass == ACSI_CLASS_LCB)
+    {
         if (accessType == IEC61850_CB_ACCESS_TYPE_READ)
             return true;
         else
@@ -124,7 +130,8 @@ controlBlockAccessHandler(void* parameter, ClientConnection connection, ACSIClas
     }
     
     /* allow only read access to BRCBs */
-    if (acsiClass == ACSI_CLASS_BRCB) {
+    if (acsiClass == ACSI_CLASS_BRCB)
+    {
         if (accessType == IEC61850_CB_ACCESS_TYPE_READ)
             return true;
         else
@@ -138,13 +145,15 @@ controlBlockAccessHandler(void* parameter, ClientConnection connection, ACSIClas
 static void
 rcbEventHandler(void* parameter, ReportControlBlock* rcb, ClientConnection connection, IedServer_RCBEventType event, const char* parameterName, MmsDataAccessError serviceError)
 {
-    if ((event == RCB_EVENT_SET_PARAMETER) || (event == RCB_EVENT_GET_PARAMETER)) {
+    if ((event == RCB_EVENT_SET_PARAMETER) || (event == RCB_EVENT_GET_PARAMETER))
+    {
         printf("RCB: %s event: %i\n", ReportControlBlock_getName(rcb), event);
         printf("  param:  %s\n", parameterName);
         printf("  result: %i\n", serviceError);
     }
 
-    if (event == RCB_EVENT_ENABLE) {
+    if (event == RCB_EVENT_ENABLE)
+    {
         printf("RCB: %s event: %i\n", ReportControlBlock_getName(rcb), event);
         char* rptId = ReportControlBlock_getRptID(rcb);
         printf("   rptID:  %s\n", rptId);
@@ -169,15 +178,15 @@ readAccessHandler(LogicalDevice* ld, LogicalNode* ln, DataObject* dataObject, Fu
 {
     printf("Read access to %s/%s.%s\n", ld->name, ln->name, dataObject ? dataObject->name : "-");
 
-    if (dataObject == NULL) {
-        if (!strcmp(ln->name, "GGIO1")) {
+    if (dataObject == NULL)
+    {
+        if (!strcmp(ln->name, "GGIO1"))
             return DATA_ACCESS_ERROR_OBJECT_ACCESS_DENIED;
-        }
     }
-    else {
-        if (!strcmp(ln->name, "GGIO1") && !strcmp(dataObject->name, "AnIn1")) {
+    else
+    {
+        if (!strcmp(ln->name, "GGIO1") && !strcmp(dataObject->name, "AnIn1"))
             return DATA_ACCESS_ERROR_OBJECT_ACCESS_DENIED;
-        }
     }
 
     return DATA_ACCESS_ERROR_SUCCESS;
@@ -203,18 +212,20 @@ listObjectsAccessHandler(void* parameter, ClientConnection connection, ACSIClass
 static bool
 directoryAccessHandler(void* parameter, ClientConnection connection, IedServer_DirectoryCategory category, LogicalDevice* logicalDevice)
 {
+    const char* peerAddress = ClientConnection_getPeerAddress(connection);
+
     switch(category) {
         case DIRECTORY_CAT_LD_LIST:
-            printf("Get list of logical devices from %s\n", ClientConnection_getPeerAddress(connection));
+            printf("Get list of logical devices from %s\n", peerAddress ? peerAddress : "unknown");
             break;
         case DIRECTORY_CAT_DATASET_LIST:
-            printf("Get list of datasets for LD %s from %s\n", ModelNode_getName((ModelNode*)logicalDevice), ClientConnection_getPeerAddress(connection));
+            printf("Get list of datasets for LD %s from %s\n", ModelNode_getName((ModelNode*)logicalDevice), peerAddress ? peerAddress : "unknown");
             break;
         case DIRECTORY_CAT_DATA_LIST:
-            printf("Get list of data for LD %s from %s\n", ModelNode_getName((ModelNode*)logicalDevice), ClientConnection_getPeerAddress(connection));
+            printf("Get list of data for LD %s from %s\n", ModelNode_getName((ModelNode*)logicalDevice), peerAddress ? peerAddress : "unknown");
             break;
         case DIRECTORY_CAT_LOG_LIST:
-            printf("Get list of logs for LD %s from %s -> reject\n", ModelNode_getName((ModelNode*)logicalDevice), ClientConnection_getPeerAddress(connection));
+            printf("Get list of logs for LD %s from %s -> reject\n", ModelNode_getName((ModelNode*)logicalDevice), peerAddress ? peerAddress : "unknown");
             return false;
             break;
     }
@@ -227,9 +238,8 @@ main(int argc, char** argv)
 {
     int tcpPort = 102;
 
-    if (argc > 1) {
+    if (argc > 1)
         tcpPort = atoi(argv[1]);
-    }
 
     printf("Using libIEC61850 version %s\n", LibIEC61850_getVersionString());
 
@@ -315,19 +325,21 @@ main(int argc, char** argv)
     /* MMS server will be instructed to start listening for client connections. */
     IedServer_start(iedServer, tcpPort);
 
-    if (!IedServer_isRunning(iedServer)) {
+    if (!IedServer_isRunning(iedServer))
+    {
         printf("Starting server failed (maybe need root permissions or another server is already using the port)! Exit.\n");
         IedServer_destroy(iedServer);
         exit(-1);
     }
 
-    running = 1;
+    running = true;
 
     signal(SIGINT, sigint_handler);
 
     float t = 0.f;
 
-    while (running) {
+    while (running)
+    {
         uint64_t timestamp = Hal_getTimeInMs();
 
         t += 0.1f;
