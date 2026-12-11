@@ -662,7 +662,7 @@ informationReportHandler(void* parameter, char* domainName, char* variableListNa
             }
             else
             {
-                if (strcmp(variableListName, "LastApplError") == 0)
+                if (variableListName && (strcmp(variableListName, "LastApplError") == 0))
                     handleLastApplErrorMessage(self, value);
                 else
                 {

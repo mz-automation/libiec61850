@@ -578,7 +578,8 @@ SqliteLogStorage_destroy(LogStorage self)
 
     if (sqlite3_close(instanceData->db) != SQLITE_OK)
         if (DEBUG_LOG_STORAGE_DRIVER)
-            printf("LOG_STORAGE_DRIVER: sqlite - SqliteLogStorage: failed to close database %s!\n", instanceData->filename);
+            printf("LOG_STORAGE_DRIVER: sqlite - SqliteLogStorage: failed to close database %s!\n",
+                instanceData->filename ? instanceData->filename : "(null)");
 
     free(instanceData->filename);
     free(instanceData);
