@@ -180,6 +180,11 @@ RSession_stop(RSession self);
  * \param keyLength the length of the key in bytes
  * \param secAlgo the applicable security (encryption) algorithm
  * \param sigAlgo the applicable signature algorithm
+ *
+ * \note AES-GCM is an authenticated encryption algorithm (AEAD), therefore
+ * combining a GCM secAlgo with a non-NONE sigAlgo is rejected
+ * (R_SESSION_ERROR_INVALID_KEY). For AES-128-GCM the key length must be 16
+ * bytes, for AES-256-GCM 32 bytes.
  */
 LIB61850_API RSessionError
 RSession_addKey(RSession self, uint32_t keyId, uint8_t* key, int keyLength, RSecurityAlgorithm secAlgo, RSignatureAlgorithm sigAlgo);
