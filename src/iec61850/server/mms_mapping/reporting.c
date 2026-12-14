@@ -2203,7 +2203,10 @@ Reporting_RCBWriteAccessHandler(MmsMapping* self, ReportControl* rc, const char*
             }
 
             if (DEBUG_IED_SERVER)
-                printf("IED_SERVER: Activate report for client %s\n", MmsServerConnection_getClientAddress(connection));
+            {
+                const char* clientAddress = MmsServerConnection_getClientAddress(connection);
+                printf("IED_SERVER: Activate report for client %s\n", clientAddress ? clientAddress : "unknown");
+            }
 
             if (updateReportDataset(self, rc, NULL, connection))
             {
@@ -2294,8 +2297,12 @@ Reporting_RCBWriteAccessHandler(MmsMapping* self, ReportControl* rc, const char*
             }
 
             if (DEBUG_IED_SERVER)
+            {
+                const char* clientAddress = MmsServerConnection_getClientAddress(connection);
+
                 printf("IED_SERVER: Deactivate report for client %s\n",
-                       MmsServerConnection_getClientAddress(connection));
+                       clientAddress ? clientAddress : "(unknown)");
+            }
 
             if (rc->buffered)
             {
@@ -2933,6 +2940,9 @@ exit_function_only_tracking:
 static void
 Reporting_disableReportControlInstance(MmsMapping* self, ReportControl* rc)
 {
+    /* Serialize state changes and buffer purging with report-event processing. */
+    ReportControl_lockNotify(rc);
+
     if (rc->enabled)
     {
         if (self->rcbEventHandler)
@@ -3005,6 +3015,9 @@ Reporting_disableReportControlInstance(MmsMapping* self, ReportControl* rc)
         }
     }
 
+    ReportControl_unlockNotify(rc);
+
+    /* Tracking attribute updates can re-enter report notification processing. */
 #if (CONFIG_IEC61850_SERVICE_TRACKING == 1)
     copyRCBValuesToTrackingObject(self, rc);
     updateGenericTrackingObjectValues(self, rc, IEC61850_SERVICE_TYPE_INTERNAL_CHANGE, DATA_ACCESS_ERROR_SUCCESS);
@@ -4619,9 +4632,35 @@ Reporting_processReportEventsAfterUnlock(MmsMapping* self)
 }
 
 void
-ReportControl_valueUpdated(ReportControl* self, int dataSetEntryIndex, int flag, bool modelLocked)
+ReportControl_valueUpdated(ReportControl* self, MmsValue* value, int flag, bool modelLocked)
 {
     ReportControl_lockNotify(self);
+
+    if ((self->enabled || (self->buffered && self->dataSet != NULL)) == false)
+        goto exit_function;
+
+    switch (flag)
+    {
+    case REPORT_CONTROL_VALUE_UPDATE:
+        if ((self->triggerOps & TRG_OPT_DATA_UPDATE) == 0)
+            goto exit_function;
+        break;
+    case REPORT_CONTROL_VALUE_CHANGED:
+        if ((self->triggerOps & TRG_OPT_DATA_CHANGED) == 0)
+            goto exit_function;
+        break;
+    case REPORT_CONTROL_QUALITY_CHANGED:
+        if ((self->triggerOps & TRG_OPT_QUALITY_CHANGED) == 0)
+            goto exit_function;
+        break;
+    default:
+        goto exit_function;
+    }
+
+    int dataSetEntryIndex;
+
+    if (DataSet_isMemberValue(self->dataSet, value, &dataSetEntryIndex) == false)
+        goto exit_function;
 
     if (self->inclusionFlags[dataSetEntryIndex] & flag)
     {
@@ -4660,6 +4699,7 @@ ReportControl_valueUpdated(ReportControl* self, int dataSetEntryIndex, int flag,
 
     self->triggered = true;
 
+exit_function:
     ReportControl_unlockNotify(self);
 }
 

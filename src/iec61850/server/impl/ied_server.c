@@ -861,7 +861,7 @@ singleThreadedServerThread(void* parameter)
 
         IedServer_performPeriodicTasks(self);
 
-        running = mmsMapping->reportThreadRunning;
+        running = MmsMapping_isReportThreadRunning(mmsMapping);
     }
 
     if (DEBUG_IED_SERVER)
@@ -879,7 +879,7 @@ IedServer_start(IedServer self, int tcpPort)
 #if (CONFIG_MMS_SINGLE_THREADED == 1)
         MmsServer_startListeningThreadless(self->mmsServer, tcpPort);
 
-        self->mmsMapping->reportThreadRunning = true;
+        MmsMapping_setReportThreadRunning(self->mmsMapping, true);
 
         self->serverThread = Thread_create((ThreadExecutionFunction) singleThreadedServerThread, (void*) self, false);
 
@@ -922,14 +922,16 @@ IedServer_stop(IedServer self)
 
         MmsMapping_stopEventWorkerThread(self->mmsMapping);
 
-        Reporting_deactivateAllReports(self->mmsMapping);
-
 #if (CONFIG_MMS_SINGLE_THREADED == 1)
         Thread_destroy(self->serverThread);
         self->serverThread = NULL;
 
+        Reporting_deactivateAllReports(self->mmsMapping);
+
         MmsServer_stopListeningThreadless(self->mmsServer);
 #else
+        Reporting_deactivateAllReports(self->mmsMapping);
+
         MmsServer_stopListening(self->mmsServer);
 #endif
     }

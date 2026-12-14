@@ -82,6 +82,14 @@ MmsMapping_installHandlers(MmsMapping* self);
 LIB61850_INTERNAL void
 MmsMapping_destroy(MmsMapping* mapping);
 
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+LIB61850_INTERNAL bool
+MmsMapping_isReportThreadRunning(MmsMapping* self);
+
+LIB61850_INTERNAL void
+MmsMapping_setReportThreadRunning(MmsMapping* self, bool running);
+#endif
+
 LIB61850_INTERNAL void
 MmsMapping_startEventWorkerThread(MmsMapping* self);
 
@@ -93,6 +101,12 @@ MmsMapping_createDataSetByNamedVariableList(MmsMapping* self, MmsNamedVariableLi
 
 LIB61850_INTERNAL void
 MmsMapping_triggerReportObservers(MmsMapping* self, MmsValue* value, int flag);
+
+#if ((CONFIG_IEC61850_REPORT_SERVICE == 1) || (CONFIG_INCLUDE_GOOSE_SUPPORT == 1))
+/* The caller must keep the dataset and its values stable during lookup. */
+LIB61850_INTERNAL bool
+DataSet_isMemberValue(DataSet* dataSet, MmsValue* value, int* index);
+#endif
 
 LIB61850_INTERNAL void
 MmsMapping_triggerLogging(MmsMapping* self, MmsValue* value, LogInclusionFlag flag);

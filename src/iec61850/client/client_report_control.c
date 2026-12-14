@@ -3,7 +3,7 @@
  *
  *  Implementation of the ClientReportControlBlock class
  *
- *  Copyright 2013-2022 Michael Zillgith
+ *  Copyright 2013-2026 Michael Zillgith
  *
  *  This file is part of libIEC61850.
  *
@@ -24,11 +24,8 @@
  */
 
 #include "iec61850_client.h"
-
 #include "stack_config.h"
-
 #include "ied_connection_private.h"
-
 #include "libiec61850_platform_includes.h"
 
 static bool
@@ -39,7 +36,8 @@ isBufferedRcb(const char* objectReference, bool* isValid)
     if (separator == NULL)
         separator = strchr(objectReference, '$');
 
-    if (separator == NULL) {
+    if (separator == NULL)
+    {
         *isValid = false;
         return false;
     }
@@ -645,6 +643,12 @@ IedConnection_getRCBValuesAsync(IedConnection self, IedClientError* error, const
 {
     *error = IED_ERROR_OK;
 
+    if (rcbReference == NULL)
+    {
+        *error = IED_ERROR_USER_PROVIDED_INVALID_ARGUMENT;
+        return 0;
+    }
+
     char domainId[65];
     char itemId[65];
 
@@ -695,9 +699,11 @@ ClientReportControlBlock
 IedConnection_getRCBValues(IedConnection self, IedClientError* error, const char* rcbReference,
                            ClientReportControlBlock updateRcb)
 {
-    MmsError mmsError = MMS_ERROR_NONE;
-
-    ClientReportControlBlock returnRcb = updateRcb;
+    if (rcbReference == NULL)
+    {
+        *error = IED_ERROR_USER_PROVIDED_INVALID_ARGUMENT;
+        return NULL;
+    }
 
     char domainId[65];
     char itemId[65];
@@ -705,13 +711,19 @@ IedConnection_getRCBValues(IedConnection self, IedClientError* error, const char
     char* domainName = MmsMapping_getMmsDomainFromObjectReference(rcbReference, domainId);
 
     if (domainName == NULL)
+    {
+        *error = IED_ERROR_USER_PROVIDED_INVALID_ARGUMENT;
         return NULL;
+    }
 
     StringUtils_copyStringMax(itemId, 65, rcbReference + strlen(domainId) + 1);
     StringUtils_replace(itemId, '.', '$');
 
     if (DEBUG_IED_CLIENT)
         printf("DEBUG_IED_CLIENT: readRCBValues for %s\n", rcbReference);
+
+    MmsError mmsError = MMS_ERROR_NONE;
+    ClientReportControlBlock returnRcb = updateRcb;
 
     MmsValue* rcb = MmsConnection_readVariable(self->connection, &mmsError, domainId, itemId);
 
@@ -935,6 +947,12 @@ IedConnection_setRCBValuesAsync(IedConnection self, IedClientError* error, Clien
     char itemId[130];
 
     char* rcbReference = ClientReportControlBlock_getObjectReference(rcb);
+
+    if (rcbReference == NULL)
+    {
+        *error = IED_ERROR_USER_PROVIDED_INVALID_ARGUMENT;
+        return 0;
+    }
 
     MmsMapping_getMmsDomainFromObjectReference(rcbReference, domainId);
 
@@ -1212,6 +1230,12 @@ IedConnection_setRCBValues(IedConnection self, IedClientError* error, ClientRepo
     char itemId[130];
 
     char* rcbReference = ClientReportControlBlock_getObjectReference(rcb);
+
+    if (rcbReference == NULL)
+    {
+        *error = IED_ERROR_USER_PROVIDED_INVALID_ARGUMENT;
+        return;
+    }
 
     MmsMapping_getMmsDomainFromObjectReference(rcbReference, domainId);
 

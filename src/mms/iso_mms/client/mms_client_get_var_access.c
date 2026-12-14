@@ -33,58 +33,85 @@
 static MmsVariableSpecification*
 createTypeSpecification(TypeSpecification_t* asnTypeSpec)
 {
-    MmsVariableSpecification* typeSpec = (MmsVariableSpecification*)
-            GLOBAL_CALLOC(1, sizeof(MmsVariableSpecification));
+    MmsVariableSpecification* typeSpec = (MmsVariableSpecification*)GLOBAL_CALLOC(1, sizeof(MmsVariableSpecification));
 
     if (typeSpec == NULL)
         return NULL;
 
     switch (asnTypeSpec->present)
     {
-    case TypeSpecification_PR_structure:
+    case TypeSpecification_PR_structure: {
+        typeSpec->type = MMS_STRUCTURE;
+
+        int elementCount = asnTypeSpec->choice.structure.components.list.count;
+
+        if (elementCount > 0)
         {
-            typeSpec->type = MMS_STRUCTURE;
+            typeSpec->typeSpec.structure.elements =
+                (MmsVariableSpecification**)GLOBAL_CALLOC(elementCount, sizeof(MmsVariableSpecification*));
 
-            int elementCount = asnTypeSpec->choice.structure.components.list.count;
-
-            typeSpec->typeSpec.structure.elements = (MmsVariableSpecification**)
-                    GLOBAL_CALLOC(elementCount, sizeof(MmsVariableSpecification*));
-
-            if (typeSpec->typeSpec.structure.elements)
+            if (typeSpec->typeSpec.structure.elements == NULL)
             {
-                typeSpec->typeSpec.structure.elementCount = elementCount;
-
-                int i;
-
-                for (i = 0; i < elementCount; i++)
-                {
-                    char* name = StringUtils_createStringFromBuffer(
-                            asnTypeSpec->choice.structure.components.list.array[i]->componentName->buf,
-                            asnTypeSpec->choice.structure.components.list.array[i]->componentName->size);
-
-                    typeSpec->typeSpec.structure.elements[i] =
-                            createTypeSpecification(asnTypeSpec->choice.structure.components.
-                                    list.array[i]->componentType);
-
-                    if (typeSpec->typeSpec.structure.elements[i])
-                        typeSpec->typeSpec.structure.elements[i]->name = name;
-                }
+                GLOBAL_FREEMEM(typeSpec);
+                return NULL;
             }
+
+            typeSpec->typeSpec.structure.elementCount = elementCount;
         }
-        break;
-    case TypeSpecification_PR_array:
+
+        int i;
+
+        for (i = 0; i < elementCount; i++)
         {
-            typeSpec->type = MMS_ARRAY;
+            StructComponent_t* component = asnTypeSpec->choice.structure.components.list.array[i];
 
-            long elementCount;
-            asn_INTEGER2long(&asnTypeSpec->choice.array.numberOfElements, &elementCount);
+            /* componentName is OPTIONAL in the ASN.1 definition - reject the
+             * malformed response instead of dereferencing a NULL pointer */
+            if (component->componentName == NULL)
+            {
+                MmsVariableSpecification_destroy(typeSpec);
+                return NULL;
+            }
 
-            typeSpec->typeSpec.array.elementCount = elementCount;
+            char* name =
+                StringUtils_createStringFromBuffer(component->componentName->buf, component->componentName->size);
 
-            typeSpec->typeSpec.array.elementTypeSpec =
-                    createTypeSpecification(asnTypeSpec->choice.array.elementType);
+            if (name == NULL)
+            {
+                MmsVariableSpecification_destroy(typeSpec);
+                return NULL;
+            }
+
+            typeSpec->typeSpec.structure.elements[i] = createTypeSpecification(component->componentType);
+
+            if (typeSpec->typeSpec.structure.elements[i] == NULL)
+            {
+                GLOBAL_FREEMEM(name);
+                MmsVariableSpecification_destroy(typeSpec);
+                return NULL;
+            }
+
+            typeSpec->typeSpec.structure.elements[i]->name = name;
         }
-        break;
+    }
+    break;
+    case TypeSpecification_PR_array: {
+        typeSpec->type = MMS_ARRAY;
+
+        long elementCount;
+        asn_INTEGER2long(&asnTypeSpec->choice.array.numberOfElements, &elementCount);
+
+        typeSpec->typeSpec.array.elementCount = elementCount;
+
+        typeSpec->typeSpec.array.elementTypeSpec = createTypeSpecification(asnTypeSpec->choice.array.elementType);
+
+        if (typeSpec->typeSpec.array.elementTypeSpec == NULL)
+        {
+            GLOBAL_FREEMEM(typeSpec);
+            return NULL;
+        }
+    }
+    break;
     case TypeSpecification_PR_boolean:
         typeSpec->type = MMS_BOOLEAN;
         break;
@@ -101,11 +128,15 @@ createTypeSpecification(TypeSpecification_t* asnTypeSpec)
         typeSpec->typeSpec.unsignedInteger = asnTypeSpec->choice.Unsigned;
         break;
     case TypeSpecification_PR_floatingpoint:
+        if (asnTypeSpec->choice.floatingpoint.formatwidth > 64)
+        {
+            GLOBAL_FREEMEM(typeSpec);
+            return NULL;
+        }
+
         typeSpec->type = MMS_FLOAT;
-        typeSpec->typeSpec.floatingpoint.exponentWidth =
-                asnTypeSpec->choice.floatingpoint.exponentwidth;
-        typeSpec->typeSpec.floatingpoint.formatWidth =
-                asnTypeSpec->choice.floatingpoint.formatwidth;
+        typeSpec->typeSpec.floatingpoint.exponentWidth = asnTypeSpec->choice.floatingpoint.exponentwidth;
+        typeSpec->typeSpec.floatingpoint.formatWidth = asnTypeSpec->choice.floatingpoint.formatwidth;
         break;
     case TypeSpecification_PR_octetstring:
         typeSpec->type = MMS_OCTET_STRING;
@@ -114,6 +145,9 @@ createTypeSpecification(TypeSpecification_t* asnTypeSpec)
     case TypeSpecification_PR_visiblestring:
         typeSpec->type = MMS_VISIBLE_STRING;
         typeSpec->typeSpec.visibleString = asnTypeSpec->choice.visiblestring;
+        break;
+    case TypeSpecification_PR_generalizedtime:
+        typeSpec->type = MMS_GENERALIZED_TIME;
         break;
     case TypeSpecification_PR_mMSString:
         typeSpec->type = MMS_STRING;
@@ -129,9 +163,15 @@ createTypeSpecification(TypeSpecification_t* asnTypeSpec)
         else
             typeSpec->typeSpec.binaryTime = 6;
         break;
-    default:
-        printf("ERROR: unknown type in type specification\n");
+    case TypeSpecification_PR_bcd:
+        typeSpec->type = MMS_BCD;
         break;
+    case TypeSpecification_PR_objId:
+        typeSpec->type = MMS_OBJ_ID;
+        break;
+    default:
+        GLOBAL_FREEMEM(typeSpec);
+        return NULL;
     }
 
     return typeSpec;

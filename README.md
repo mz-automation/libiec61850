@@ -1,6 +1,6 @@
 # README libIEC61850
 
-This file is part of the documentation of **libIEC61850** (version 1.6.2). More documentation can be found online at http://libiec61850.com.
+This file is part of the documentation of **libIEC61850** (version 1.6.3). More documentation can be found online at http://libiec61850.com.
 
 The API documentation can be found here:
 * C API: https://support.mz-automation.de/doc/libiec61850/c/latest/
