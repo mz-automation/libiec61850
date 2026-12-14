@@ -570,11 +570,16 @@ IsoPresentation_parseAcceptMessage(IsoPresentation* self, ByteBuffer* byteBuffer
         return 0;
     }
 
-    while (bufPos < maxBufPos)
+    int endPos = bufPos + len;
+
+    if (endPos != maxBufPos)
+        return 0;
+
+    while (bufPos < endPos)
     {
         uint8_t tag = buffer[bufPos++];
 
-        bufPos = BerDecoder_decodeLength(buffer, &len, bufPos, maxBufPos);
+        bufPos = BerDecoder_decodeLength(buffer, &len, bufPos, endPos);
 
         if (bufPos < 0)
         {
@@ -703,10 +708,15 @@ IsoPresentation_parseUserData(IsoPresentation* self, ByteBuffer* readBuffer)
         return 0;
     }
 
-    if (buffer[bufPos++] != 0x30)
+    int endPos = bufPos + len;
+
+    if (endPos != maxBufPos)
         return 0;
 
-    bufPos = BerDecoder_decodeLength(buffer, &len, bufPos, maxBufPos);
+    if (bufPos >= endPos || buffer[bufPos++] != 0x30)
+        return 0;
+
+    bufPos = BerDecoder_decodeLength(buffer, &len, bufPos, endPos);
 
     if (bufPos < 0)
     {
@@ -715,12 +725,18 @@ IsoPresentation_parseUserData(IsoPresentation* self, ByteBuffer* readBuffer)
         return 0;
     }
 
-    while (bufPos + 1 < maxBufPos)
+    endPos = bufPos + len;
+
+    while (bufPos < endPos)
     {
         uint8_t tag = buffer[bufPos++];
+
+        if (bufPos >= endPos)
+            return 0;
+
         uint8_t lenField = buffer[bufPos];
 
-        bufPos = BerDecoder_decodeLength(buffer, &len, bufPos, maxBufPos);
+        bufPos = BerDecoder_decodeLength(buffer, &len, bufPos, endPos);
 
         if (bufPos < 0)
         {
@@ -731,7 +747,10 @@ IsoPresentation_parseUserData(IsoPresentation* self, ByteBuffer* readBuffer)
 
         switch (tag)
         {
-        case 0x02: /* abstract-syntax-name */
+        case 0x02: /* presentation-context-identifier */
+            if (len < 1)
+                return 0;
+
             self->nextContextId = buffer[bufPos];
             hasAbstractSyntaxName = true;
             bufPos += len;
@@ -740,7 +759,7 @@ IsoPresentation_parseUserData(IsoPresentation* self, ByteBuffer* readBuffer)
         case 0x06: /* transfer-syntax-name */
             {
                 /* check if basic-encoding (2.1.1 - 51 01) */
-                if (len < 2 || (buffer[bufPos] != 0x51) || (buffer[bufPos + 1] != 0x01))
+                if (len != 2 || (buffer[bufPos] != 0x51) || (buffer[bufPos + 1] != 0x01))
                 {
                     if (DEBUG_PRES)
                     {
@@ -773,6 +792,10 @@ IsoPresentation_parseUserData(IsoPresentation* self, ByteBuffer* readBuffer)
 
                 return 1;
             }
+            break;
+
+        default:
+            bufPos += len;
             break;
         }
     }
@@ -819,11 +842,16 @@ IsoPresentation_parseConnect(IsoPresentation* self, ByteBuffer* byteBuffer)
     if (DEBUG_PRES)
         printf("PRES: CPType with len %i\n", len);
 
-    while (bufPos < maxBufPos)
+    int endPos = bufPos + len;
+
+    if (endPos != maxBufPos)
+        return 0;
+
+    while (bufPos < endPos)
     {
         uint8_t tag = buffer[bufPos++];
 
-        bufPos = BerDecoder_decodeLength(buffer, &len, bufPos, maxBufPos);
+        bufPos = BerDecoder_decodeLength(buffer, &len, bufPos, endPos);
 
         if (bufPos < 0)
         {
@@ -836,6 +864,8 @@ IsoPresentation_parseConnect(IsoPresentation* self, ByteBuffer* byteBuffer)
         {
         case 0xa0: /* mode-selection */
             {
+                int modeEndPos = bufPos + len;
+
                 if (len < 1 || buffer[bufPos++] != 0x80)
                 {
                     if (DEBUG_PRES)
@@ -843,9 +873,9 @@ IsoPresentation_parseConnect(IsoPresentation* self, ByteBuffer* byteBuffer)
                     return 0;
                 }
 
-                bufPos = BerDecoder_decodeLength(buffer, &len, bufPos, maxBufPos);
+                bufPos = BerDecoder_decodeLength(buffer, &len, bufPos, modeEndPos);
 
-                if (bufPos < 0)
+                if (bufPos < 0 || len < 1)
                 {
                     if (DEBUG_PRES)
                         printf("PRES: invalid message!\n");
@@ -858,6 +888,9 @@ IsoPresentation_parseConnect(IsoPresentation* self, ByteBuffer* byteBuffer)
                     printf("PRES: modesel %ui\n", modeSelector);
 
                 bufPos += len;
+
+                if (bufPos != modeEndPos)
+                    return 0;
             }
             break;
         case 0xa2: /* normal-mode-parameters */
