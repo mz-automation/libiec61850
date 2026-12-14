@@ -14,6 +14,7 @@ Bug and vulnerability fixes:
 - ISO/MMS server: Require a successful association before processing MMS requests (LIB61850-638).
 - ISO/MMS server: Reject invalid ACSE association message types (LIB61850-693).
 - COTP: Corrected transport protocol data unit length validation (92f811e3).
+- ISO presentation: Fixed out-of-bounds reads when parsing abstract syntax names and other presentation fields (LIB61850-684).
 
 - MMS server: Fixed file upload task races and matched ObtainFile responses to the correct connection (LIB61850-599, LIB61850-629, LIB61850-679).
 - MMS server: Fixed a use-after-free when a connection closes during a file upload (LIB61850-634).
@@ -65,6 +66,7 @@ Bug and vulnerability fixes:
 
 - ASN.1: Corrected ownership of caller-provided GeneralizedTime values during DER encoding (LIB61850-609).
 - ASN.1: Corrected bounds checks when resolving a CHOICE discriminator (LIB61850-610).
+- ASN.1: Fixed signed integer overflow when decoding BER length fields (LIB61850-682).
 - ASN.1: Fixed Unsigned32 validation rejecting valid values above INT32_MAX on platforms with a 32-bit long (LIB61850-673, #622).
 - BER: Corrected length encoding for elements of length 65535 and for large bit strings (LIB61850-602, d75cdd04).
 - BER: Fixed decoding of five-byte positive unsigned integers (LIB61850-672).
