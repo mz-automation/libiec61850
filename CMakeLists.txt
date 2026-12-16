@@ -12,7 +12,7 @@ ENABLE_TESTING()
 
 set(LIB_VERSION_MAJOR "1")
 set(LIB_VERSION_MINOR "6")
-set(LIB_VERSION_PATCH "2")
+set(LIB_VERSION_PATCH "3")
 set(LIB_VERSION "${LIB_VERSION_MAJOR}.${LIB_VERSION_MINOR}.${LIB_VERSION_PATCH}")
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/third_party/cmake/modules/")
@@ -40,6 +40,7 @@ option(CONFIG_ACTIVATE_TCP_KEEPALIVE "Activate TCP keepalive" ON)
 option(CONFIG_INCLUDE_GOOSE_SUPPORT "Build with GOOSE support" ON)
 
 option(CONFIG_USE_EXTERNAL_MBEDTLS_DYNLIB "Build with pre-compiled mbedtls dynamic library" OFF)
+option(WITH_OPENSSL "Build MMS TLS support with OpenSSL 3.5.7" OFF)
 
 set(CONFIG_EXTERNAL_MBEDTLS_DYNLIB_PATH "${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-2.28/library" CACHE STRING "Path to search for the mbedtls dynamic libraries" )
 set(CONFIG_EXTERNAL_MBEDTLS_INCLUDE_PATH "${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-2.28/include" CACHE STRING "Path to search for the mbedtls include files" )
@@ -83,6 +84,7 @@ option(DEBUG_GOOSE_PUBLISHER "Enable GOOSE publisher printf debugging" ${DEBUG})
 option(DEBUG_SV_SUBSCRIBER "Enable Sampled Values subscriber debugging" ${DEBUG})
 option(DEBUG_SV_PUBLISHER "Enable Sampled Values publisher debugging" ${DEBUG})
 option(DEBUG_HAL_ETHERNET "Enable Ethernet HAL printf debugging" ${DEBUG})
+option(DEBUG_RSESSION "Enable RSESSION printf debugging" ${DEBUG})
 
 include_directories(
     ${CMAKE_CURRENT_BINARY_DIR}/config
@@ -105,7 +107,11 @@ if(MSVC AND MSVC_VERSION LESS 1800)
     )
 endif(MSVC AND MSVC_VERSION LESS 1800)
 
-if(CONFIG_USE_EXTERNAL_MBEDTLS_DYNLIB)
+if(WITH_OPENSSL AND (WITH_MBEDTLS OR WITH_MBEDTLS3 OR CONFIG_USE_EXTERNAL_MBEDTLS_DYNLIB))
+    message(FATAL_ERROR "WITH_OPENSSL cannot be combined with an explicit mbedTLS selection")
+endif()
+
+if(NOT WITH_OPENSSL AND CONFIG_USE_EXTERNAL_MBEDTLS_DYNLIB)
 
 if(EXISTS "${CONFIG_EXTERNAL_MBEDTLS_INCLUDE_PATH}/mbedtls/build_info.h")
 
@@ -126,7 +132,7 @@ endif(EXISTS "${CONFIG_EXTERNAL_MBEDTLS_INCLUDE_PATH}/mbedtls/build_info.h")
 
 set(USE_PREBUILD_MBEDTLS 1)
 set(MBEDTLS_INCLUDE_DIR ${CONFIG_EXTERNAL_MBEDTLS_INCLUDE_PATH})
-endif(CONFIG_USE_EXTERNAL_MBEDTLS_DYNLIB)
+endif()
 
 if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/third_party/sqlite/sqlite3.h)
 set(FOUND_SQLITE3_SOURCE 1)
@@ -134,19 +140,47 @@ set(SQLITE_INCLUDE_DIR"${CMAKE_CURRENT_LIST_DIR}/third_party/sqlite")
 message("Found sqlite3 source in third_party folder -> can compile with log service support")
 endif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/third_party/sqlite/sqlite3.h)
 
-if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-3.6.0)
-set(WITH_MBEDTLS3 1)
-set(MBEDTLS_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-3.6.0/include")
-else()
-if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-2.28)
-set(WITH_MBEDTLS 1)
-set(MBEDTLS_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-2.28/include")
-endif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-2.28)
-endif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-3.6.0)
+if(WITH_OPENSSL)
+    file(GLOB OPENSSL_CANDIDATES
+        "${CMAKE_CURRENT_LIST_DIR}/dependencies/OpenSSL-*"
+        "${CMAKE_CURRENT_LIST_DIR}/dependencies/openssl-*")
+    list(LENGTH OPENSSL_CANDIDATES OPENSSL_CANDIDATE_COUNT)
+    if(NOT OPENSSL_CANDIDATE_COUNT EQUAL 1)
+        message(FATAL_ERROR "WITH_OPENSSL requires exactly one OpenSSL 3.5.7 SDK under dependencies/OpenSSL-* or openssl-*")
+    endif()
+    list(GET OPENSSL_CANDIDATES 0 OPENSSL_DIR)
+    if(NOT EXISTS "${OPENSSL_DIR}/include/openssl/ssl.h")
+        message(FATAL_ERROR "OpenSSL SDK at ${OPENSSL_DIR} is missing include/openssl/ssl.h")
+    endif()
+    set(OPENSSL_ROOT_DIR "${OPENSSL_DIR}")
+    find_package(OpenSSL 3.5.7 EXACT REQUIRED)
+    message(STATUS "Selected OpenSSL ${OPENSSL_VERSION}: ${OPENSSL_DIR}")
+elseif(NOT CONFIG_USE_EXTERNAL_MBEDTLS_DYNLIB)
+    if(WITH_MBEDTLS AND WITH_MBEDTLS3)
+        message(FATAL_ERROR "WITH_MBEDTLS and WITH_MBEDTLS3 cannot both be enabled")
+    endif()
+    if(WITH_MBEDTLS3 OR (NOT WITH_MBEDTLS AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-3.6.0"))
+        if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-3.6.0")
+            message(FATAL_ERROR "WITH_MBEDTLS3 requires third_party/mbedtls/mbedtls-3.6.0")
+        endif()
+        set(WITH_MBEDTLS3 1)
+        set(MBEDTLS_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-3.6.0/include")
+    elseif(WITH_MBEDTLS OR EXISTS "${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-2.28")
+        if(NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-2.28")
+            message(FATAL_ERROR "WITH_MBEDTLS requires third_party/mbedtls/mbedtls-2.28")
+        endif()
+        set(WITH_MBEDTLS 1)
+        set(MBEDTLS_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/third_party/mbedtls/mbedtls-2.28/include")
+    endif()
+endif()
 
-if(WITH_MBEDTLS OR WITH_MBEDTLS3)
+if(WITH_MBEDTLS OR WITH_MBEDTLS3 OR WITH_OPENSSL)
 
 add_definitions(-DCONFIG_MMS_SUPPORT_TLS=1)
+
+endif()
+
+if(WITH_MBEDTLS OR WITH_MBEDTLS3)
 
 if (CONFIG_IEC61850_R_GOOSE)
 set(BUILD_R_GOOSE_EXAMPLES 1)
@@ -160,12 +194,12 @@ if (CONFIG_IEC61850_SNTP_CLIENT)
 set(BUILD_SNTP_CLIENT_EXAMPLES 1)
 endif (CONFIG_IEC61850_SNTP_CLIENT)
 
-else(WITH_MBEDTLS OR WITH_MBEDTLS3)
+else()
 
 set(CONFIG_IEC61850_R_GOOSE 0)
 set(CONFIG_IEC61850_R_SMV 0)
 
-endif(WITH_MBEDTLS OR WITH_MBEDTLS3)
+endif()
 
 set(API_HEADERS
     hal/inc/hal_base.h

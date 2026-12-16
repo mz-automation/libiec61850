@@ -2284,6 +2284,16 @@ MmsMapping_create(IedModel* model, IedServer iedServer)
 
     self->attributeAccessHandlers = LinkedList_create();
 
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    self->reportThreadRunningLock = Semaphore_create(1);
+
+    if (self->reportThreadRunningLock == NULL)
+    {
+        MmsMapping_destroy(self);
+        return NULL;
+    }
+#endif
+
     /* create data model specification */
     self->mmsDevice = createMmsModelFromIedModel(self, model);
 
@@ -2323,7 +2333,7 @@ MmsMapping_destroy(MmsMapping* self)
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
     if (self->reportWorkerThread)
     {
-        self->reportThreadRunning = false;
+        MmsMapping_setReportThreadRunning(self, false);
         Thread_destroy(self->reportWorkerThread);
     }
 #endif
@@ -2393,6 +2403,9 @@ MmsMapping_destroy(MmsMapping* self)
 #endif
 
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
+    if (self->reportThreadRunningLock)
+        Semaphore_destroy(self->reportThreadRunningLock);
+
     Semaphore_destroy(self->isModelLockedMutex);
 #endif
 
@@ -2979,6 +2992,9 @@ mmsWriteHandler(void* parameter, MmsDomain* domain, const char* variableId, int 
                 {
                     if (strncmp(variableId, rc->name, variableIdLen) == 0)
                     {
+                        if (separator == NULL)
+                            return DATA_ACCESS_ERROR_OBJECT_ACCESS_UNSUPPORTED;
+
                         const char* elementName = variableId + rcNameLen + 1;
 
                         return Reporting_RCBWriteAccessHandler(self, rc, elementName, value, connection);
@@ -4406,21 +4422,30 @@ variableListAccessHandler(void* parameter, MmsVariableListAccessType accessType,
                             {
                                 if (strcmp(rc->dataSet->name, listName) == 0)
                                 {
-                                    if (strcmp(rc->dataSet->logicalDeviceName,
-                                               MmsDomain_getName(domain) + strlen(self->model->name)) == 0)
+                                    LogicalDevice* dataSetLogicalDevice = IedModel_getDevice(self->model, MmsDomain_getName(domain));
+
+                                    if (dataSetLogicalDevice != NULL)
                                     {
+                                        if (strcmp(rc->dataSet->logicalDeviceName, dataSetLogicalDevice->name) == 0)
+                                        {
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
-                                        Semaphore_post(rc->rcbValuesLock);
+                                            Semaphore_post(rc->rcbValuesLock);
 #endif
 
-                                        /* dataset is in use and cannot be deleted */
-                                        allow = MMS_ERROR_SERVICE_OBJECT_CONSTRAINT_CONFLICT;
+                                            /* dataset is in use and cannot be deleted */
+                                            allow = MMS_ERROR_SERVICE_OBJECT_CONSTRAINT_CONFLICT;
+                                            break;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        allow = MMS_ERROR_DEFINITION_OTHER;
                                         break;
                                     }
                                 }
                             }
                         }
-                        else if (listType == MMS_VMD_SPECIFIC)
+                        else /* VMD scope and association-secific datasets */
                         {
                             if (rc->dataSet->logicalDeviceName == NULL)
                             {
@@ -4432,22 +4457,6 @@ variableListAccessHandler(void* parameter, MmsVariableListAccessType accessType,
                                     /* dataset is in use and cannot be deleted */
                                     allow = MMS_ERROR_SERVICE_OBJECT_CONSTRAINT_CONFLICT;
                                     break;
-                                }
-                            }
-                        }
-                        else if (listType == MMS_ASSOCIATION_SPECIFIC)
-                        {
-                            if (rc->dataSet->logicalDeviceName == NULL)
-                            {
-                                if (strcmp(rc->dataSet->name, listName) == 0)
-                                {
-                                    /* this is usually called when the connection is closed -> RCB has already been disabled by connection handler */
-
-                                    MmsMapping_freeDynamicallyCreatedDataSet(rc->dataSet);
-
-                                    /* cleanup dataset information in RCB instance */
-                                    rc->dataSet = NULL;
-                                    rc->isDynamicDataSet = false;
                                 }
                             }
                         }
@@ -4477,10 +4486,20 @@ variableListAccessHandler(void* parameter, MmsVariableListAccessType accessType,
                             {
                                 if (strcmp(lc->dataSet->name, listName) == 0)
                                 {
-                                    if (strcmp(lc->dataSet->logicalDeviceName,
-                                               MmsDomain_getName(domain) + strlen(self->model->name)) == 0)
+                                    LogicalDevice* dataSetLogicalDevice =
+                                        IedModel_getDevice(self->model, MmsDomain_getName(domain));
+                                    if (dataSetLogicalDevice != NULL)
                                     {
-                                        allow = MMS_ERROR_SERVICE_OBJECT_CONSTRAINT_CONFLICT;
+                                        if (strcmp(lc->dataSet->logicalDeviceName, dataSetLogicalDevice->name) == 0)
+                                        {
+                                            allow = MMS_ERROR_SERVICE_OBJECT_CONSTRAINT_CONFLICT;
+                                            break;
+                                        }
+
+                                    }
+                                    else
+                                    {
+                                        allow = MMS_ERROR_DEFINITION_OTHER;
                                         break;
                                     }
                                 }
@@ -4626,7 +4645,7 @@ isMemberValueRecursive(MmsValue* container, MmsValue* value)
 
 #if ((CONFIG_IEC61850_REPORT_SERVICE == 1) || (CONFIG_INCLUDE_GOOSE_SUPPORT == 1))
 
-static bool
+bool
 DataSet_isMemberValue(DataSet* dataSet, MmsValue* value, int* index)
 {
     int i = 0;
@@ -4796,33 +4815,7 @@ MmsMapping_triggerReportObservers(MmsMapping* self, MmsValue* value, int flag)
     {
         ReportControl* rc = (ReportControl*)element->data;
 
-        if (rc->enabled || (rc->buffered && rc->dataSet != NULL))
-        {
-            int index;
-
-            switch (flag)
-            {
-            case REPORT_CONTROL_VALUE_UPDATE:
-                if ((rc->triggerOps & TRG_OPT_DATA_UPDATE) == 0)
-                    continue;
-                break;
-            case REPORT_CONTROL_VALUE_CHANGED:
-                if ((rc->triggerOps & TRG_OPT_DATA_CHANGED) == 0)
-                    continue;
-                break;
-            case REPORT_CONTROL_QUALITY_CHANGED:
-                if ((rc->triggerOps & TRG_OPT_QUALITY_CHANGED) == 0)
-                    continue;
-                break;
-            default:
-                continue;
-            }
-
-            if (DataSet_isMemberValue(rc->dataSet, value, &index))
-            {
-                ReportControl_valueUpdated(rc, index, flag, modelLocked);
-            }
-        }
+        ReportControl_valueUpdated(rc, value, flag, modelLocked);
     }
 
     if (modelLocked == false)
@@ -4993,7 +4986,13 @@ processPeriodicTasks(MmsMapping* self)
 #endif
 
 #if (CONFIG_IEC61850_REPORT_SERVICE == 1)
+    /* Keep live integrity/GI values stable through sizing and encoding. Acquire
+     * the model lock before reporting locks, matching the writer lock order,
+     * and sample the report time only after acquiring the model lock.
+     */
+    MmsServer_lockModel(self->mmsServer);
     Reporting_processReportEvents(self, Hal_getTimeInMs());
+    MmsServer_unlockModel(self->mmsServer);
 #endif
 
 #if (CONFIG_IEC61850_SETTING_GROUPS == 1)
@@ -5016,6 +5015,24 @@ IedServer_performPeriodicTasks(IedServer self)
 }
 
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
+bool
+MmsMapping_isReportThreadRunning(MmsMapping* self)
+{
+    Semaphore_wait(self->reportThreadRunningLock);
+    bool running = self->reportThreadRunning;
+    Semaphore_post(self->reportThreadRunningLock);
+
+    return running;
+}
+
+void
+MmsMapping_setReportThreadRunning(MmsMapping* self, bool running)
+{
+    Semaphore_wait(self->reportThreadRunningLock);
+    self->reportThreadRunning = running;
+    Semaphore_post(self->reportThreadRunningLock);
+}
+
 /* single worker thread for all enabled GOOSE and report control blocks */
 static void*
 eventWorkerThread(MmsMapping* self)
@@ -5028,7 +5045,7 @@ eventWorkerThread(MmsMapping* self)
 
         Thread_sleep(1); /* hand-over control to other threads */
 
-        running = self->reportThreadRunning;
+        running = MmsMapping_isReportThreadRunning(self);
     }
 
     if (DEBUG_IED_SERVER)
@@ -5040,7 +5057,7 @@ eventWorkerThread(MmsMapping* self)
 void
 MmsMapping_startEventWorkerThread(MmsMapping* self)
 {
-    self->reportThreadRunning = true;
+    MmsMapping_setReportThreadRunning(self, true);
 
     Thread thread = Thread_create((ThreadExecutionFunction)eventWorkerThread, self, false);
 
@@ -5054,9 +5071,9 @@ MmsMapping_startEventWorkerThread(MmsMapping* self)
 void
 MmsMapping_stopEventWorkerThread(MmsMapping* self)
 {
-    if (self->reportThreadRunning)
+    if (MmsMapping_isReportThreadRunning(self))
     {
-        self->reportThreadRunning = false;
+        MmsMapping_setReportThreadRunning(self, false);
 
         if (self->reportWorkerThread)
         {

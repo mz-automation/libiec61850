@@ -41,14 +41,17 @@
 #define DEBUG_PRINTF(...)
 #endif
 
+#define R_SESSION_MAX_KEYS 8
+#define R_SESSION_MAX_KEY_SIZE 64 /* covers AES-256-GCM (32 bytes) and HMAC keys */
+
 typedef struct sRSessionKeyMaterial* RSessionKeyMaterial;
 
 struct sRSessionKeyMaterial
 {
-    uint32_t keyId;
+    uint32_t keyId; /* 0 = unused slot */
     RSecurityAlgorithm secAlgo;
     RSignatureAlgorithm sigAlgo;
-    uint8_t* key;
+    uint8_t key[R_SESSION_MAX_KEY_SIZE];
     int keyLength;
 };
 
@@ -71,14 +74,14 @@ struct sRSession
     uint8_t* sendBuffer;
     uint8_t* payloadBuffer; /* only required when secAlgo != NONE */
 
-    LinkedList keyList; /* list of RSessionKeyMaterial */
+    struct sRSessionKeyMaterial keyStore[R_SESSION_MAX_KEYS]; /* fixed-capacity key storage */
     Semaphore keyListLock;
 
     RSecurityAlgorithm secAlgo;
     RSignatureAlgorithm sigAlgo;
     uint32_t timeOfCurrentKey;
     uint32_t currentKeyId;
-    uint8_t* currentKey;
+    uint8_t currentKey[R_SESSION_MAX_KEY_SIZE]; /* copy of the active key material */
     int currentKeySize;
 
     bool updateBufferedKeyMaterial;
@@ -104,72 +107,48 @@ printBuffer(uint8_t* buffer, int bufSize)
 }
 #endif /* (DEBUG_RSESSION == 1) */
 
-RSessionKeyMaterial
-RSessionKeyMaterial_create(uint32_t keyId, uint8_t* key, int keyLength, RSecurityAlgorithm secAlgo, RSignatureAlgorithm sigAlgo)
-{
-    RSessionKeyMaterial self = (RSessionKeyMaterial) GLOBAL_CALLOC(1, sizeof(struct sRSessionKeyMaterial));
-
-    if (self)
-    {
-        self->keyId = keyId;
-        self->keyLength = keyLength;
-        self->secAlgo = secAlgo;
-        self->sigAlgo = sigAlgo;
-
-        self->key = (uint8_t*) GLOBAL_MALLOC(keyLength);
-
-        if (self->key)
-        {
-            memcpy(self->key, key, keyLength);
-        }
-        else
-        {
-            GLOBAL_FREEMEM(self);
-            self = NULL;
-        }
-    }
-
-    return self;
-}
-
-void
-RSessionKeyMaterial_destroy(RSessionKeyMaterial self)
-{
-    if (self)
-    {
-        GLOBAL_FREEMEM(self->key);
-        GLOBAL_FREEMEM(self);
-    }
-}
-
 RSession
 RSession_create()
 {
     UdpSocket udpSocket = UdpSocket_create();
 
-    if (udpSocket)
+    if (udpSocket == NULL)
+        return NULL;
+
+    RSession self = (RSession) GLOBAL_CALLOC(1, sizeof(struct sRSession));
+
+    if (self == NULL)
     {
-        RSession self = (RSession) GLOBAL_CALLOC(1, sizeof(struct sRSession));
-
-        if (self)
-        {
-            self->socket = udpSocket;
-            self->socketLock = Semaphore_create(1);
-
-            self->secAlgo = R_SESSION_SEC_ALGO_NONE;
-            self->sigAlgo = R_SESSION_SIG_ALGO_NONE;
-            self->protocolVersion = 2;
-            self->bufferSize = (uint16_t)65000;
-            self->keyListLock = Semaphore_create(1);
-            self->keyList = LinkedList_create();
-            self->localAddress = NULL;
-            self->localPort = 102;
-        }
-
-        return self;
+        Socket_destroy((Socket) udpSocket);
+        return NULL;
     }
 
-    return NULL;
+    self->socket = udpSocket;
+    self->socketLock = Semaphore_create(1);
+    self->keyListLock = Semaphore_create(1);
+
+    if (self->socketLock == NULL || self->keyListLock == NULL)
+    {
+        if (self->socketLock)
+            Semaphore_destroy(self->socketLock);
+
+        if (self->keyListLock)
+            Semaphore_destroy(self->keyListLock);
+
+        Socket_destroy((Socket) self->socket);
+        GLOBAL_FREEMEM(self);
+
+        return NULL;
+    }
+
+    self->secAlgo = R_SESSION_SEC_ALGO_NONE;
+    self->sigAlgo = R_SESSION_SIG_ALGO_NONE;
+    self->protocolVersion = 2;
+    self->bufferSize = (uint16_t)65000;
+    self->localAddress = NULL;
+    self->localPort = 102;
+
+    return self;
 }
 
 /* only for version 1 of the protocol! */
@@ -185,15 +164,20 @@ RSession_setSecurity(RSession self, RSecurityAlgorithm secAlgo, RSignatureAlgori
 RSessionError
 RSession_setLocalAddress(RSession self, const char* localAddress, int localPort)
 {
-    if (self->localAddress)
-    {
-        GLOBAL_FREEMEM(self->localAddress);
-        self->localAddress = NULL;
-    }
+    char* newAddress = NULL;
 
     if (localAddress)
-        self->localAddress = StringUtils_copyString(localAddress);
+    {
+        newAddress = StringUtils_copyString(localAddress);
 
+        if (newAddress == NULL)
+            return R_SESSION_ERROR_OUT_OF_MEMORY;
+    }
+
+    if (self->localAddress)
+        GLOBAL_FREEMEM(self->localAddress);
+
+    self->localAddress = newAddress;
     self->localPort = localPort;
 
     return R_SESSION_ERROR_OK;
@@ -230,13 +214,15 @@ RSession_setMulticastTtl(RSession self, int ttl)
 RSessionError
 RSession_setRemoteAddress(RSession self, const char* remoteAddress, int remotePort)
 {
-    if (self->remoteAddress)
-    {
-        GLOBAL_FREEMEM(self->remoteAddress);
-        self->remoteAddress = NULL;
-    }
+    char* newAddress = StringUtils_copyString(remoteAddress);
 
-    self->remoteAddress = StringUtils_copyString(remoteAddress);
+    if (newAddress == NULL)
+        return R_SESSION_ERROR_OUT_OF_MEMORY;
+
+    if (self->remoteAddress)
+        GLOBAL_FREEMEM(self->remoteAddress);
+
+    self->remoteAddress = newAddress;
     self->remotePort = remotePort;
 
     return R_SESSION_ERROR_OK;
@@ -385,6 +371,51 @@ decodeInt16FixedSize(int16_t* outValue, uint8_t* buffer, int bufPos)
     return bufPos;
 }
 
+static RSessionKeyMaterial getKeyById(RSession self, uint32_t keyId);
+
+/* Copy the key material into the fixed session buffer so that the active key
+   remains valid even if the corresponding key store entry is removed concurrently.
+   No dynamic memory allocation is used. */
+static bool
+setCurrentKeyCopy(RSession self, RSessionKeyMaterial keyMaterial)
+{
+    if (keyMaterial->keyLength <= 0 || keyMaterial->keyLength > R_SESSION_MAX_KEY_SIZE)
+        return false;
+
+    memcpy(self->currentKey, keyMaterial->key, keyMaterial->keyLength);
+
+    self->currentKeySize = keyMaterial->keyLength;
+    self->currentKeyId = keyMaterial->keyId;
+    self->currentSecAlgo = keyMaterial->secAlgo;
+    self->currentSigAlgo = keyMaterial->sigAlgo;
+
+    return true;
+}
+
+static void
+clearCurrentKey(RSession self)
+{
+    memset(self->currentKey, 0, sizeof(self->currentKey));
+
+    self->currentKeySize = 0;
+    self->currentKeyId = 0;
+}
+
+/* assumes keyListLock is held by the caller */
+static RSessionError
+setActiveKeyLocked(RSession self, uint32_t keyId)
+{
+    RSessionKeyMaterial keyMaterial = getKeyById(self, keyId);
+
+    if (keyMaterial == NULL)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    if (setCurrentKeyCopy(self, keyMaterial) == false)
+        return R_SESSION_ERROR_OUT_OF_MEMORY;
+
+    return R_SESSION_ERROR_OK;
+}
+
 static bool
 lookupKey(RSession self, uint32_t keyId, uint8_t** key, int* keySize,  RSecurityAlgorithm* secAlgo, RSignatureAlgorithm* sigAlgo)
 {
@@ -394,20 +425,27 @@ lookupKey(RSession self, uint32_t keyId, uint8_t** key, int* keySize,  RSecurity
         return false;
     }
 
+    Semaphore_wait(self->keyListLock);
+
     if (self->currentKeyId != keyId)
     {
-        if (RSession_setActiveKey(self, keyId) != R_SESSION_ERROR_OK)
+        if (setActiveKeyLocked(self, keyId) != R_SESSION_ERROR_OK)
         {
+            Semaphore_post(self->keyListLock);
             DEBUG_PRINTF("unknown key-ID %u", keyId);
             /* TODO audit-log? */
             return false;
         }
     }
 
+    /* currentKey is owned by the session, so the returned pointer stays valid
+       after the lock is released, even if the key list entry is removed */
     *key = self->currentKey;
     *keySize = self->currentKeySize;
     *secAlgo = self->currentSecAlgo;
     *sigAlgo = self->currentSigAlgo;
+
+    Semaphore_post(self->keyListLock);
 
     return true;
 }
@@ -533,19 +571,21 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
         uint8_t* key = NULL;
         int keySize = 0;
 
-        if (sigAlgo != R_SESSION_SIG_ALGO_NONE)
+        if ((sigAlgo != R_SESSION_SIG_ALGO_NONE) || (secAlgo != R_SESSION_SEC_ALGO_NONE))
         {
-            if (lookupKey(self, keyId, &key, &keySize, &secAlgo, &sigAlgo) == false)
+            RSecurityAlgorithm keySecAlgo;
+            RSignatureAlgorithm keySigAlgo;
+
+            if (lookupKey(self, keyId, &key, &keySize, &keySecAlgo, &keySigAlgo) == false)
             {
                 DEBUG_PRINTF("ERROR - key not found");
                 goto exit_error;
             }
-        }
-        else if (secAlgo != R_SESSION_SEC_ALGO_NONE)
-        {
-            if (lookupKey(self, keyId, &key, &keySize, &secAlgo, &sigAlgo) == false)
+
+            /* the selected key must be configured for the algorithms declared in the message */
+            if ((keySecAlgo != secAlgo) || (keySigAlgo != sigAlgo))
             {
-                DEBUG_PRINTF("ERROR - key not found");
+                DEBUG_PRINTF("ERROR - key algorithms don't match message algorithms");
                 goto exit_error;
             }
         }
@@ -669,15 +709,24 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
 
             DEBUG_PRINTF("ASDU %02x sim: %i APPID: %04x length: %i", payloadElementType, simulation, appId, asduLength);
 
+            if (asduLength < 2)
+            {
+                DEBUG_PRINTF("ERROR - invalid ASDU length: %i", asduLength);
+                goto exit_error;
+            }
+
+            /* The wire length includes its own two-byte length field. */
+            uint16_t asduPayloadLength = asduLength - 2;
+
             /* verify ASDU length field - check for overflow and bounds */
-            if (bufPos > payloadEnd || asduLength > payloadEnd - bufPos)
+            if (bufPos > payloadEnd || asduPayloadLength > payloadEnd - bufPos)
             {
                 DEBUG_PRINTF("ERROR - ASDU length too large: %i", asduLength);
                 goto exit_error;
             }
 
             /* Final bounds check before handler */
-            if (bufPos + asduLength > (uint32_t)msgSize)
+            if (bufPos + asduPayloadLength > (uint32_t)msgSize)
             {
                 DEBUG_PRINTF("ERROR - ASDU extends beyond message buffer");
                 goto exit_error;
@@ -689,13 +738,13 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
                 /* user payload */
 
                 /* TODO copy ASDU payload to ??? */
-                handler(handlerParam, appId, buffer + bufPos, asduLength);
+                handler(handlerParam, appId, buffer + bufPos, asduPayloadLength);
             }
             else {
                 DEBUG_PRINTF("unexpected payload type! (expect 81h (GOOSE) or 82h (SV))");
             }
 
-            bufPos += asduLength;
+            bufPos += asduPayloadLength;
         }
     }
     else if (protocolVersion == 2)
@@ -793,6 +842,9 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
             goto exit_error;
         }
 
+        /* position of the authentication trailer (signature and/or GCM tag) */
+        uint32_t authTrailerPos = payloadEnd;
+
         uint8_t signatureBuffer[128];
 
         /* Check signature */
@@ -876,21 +928,25 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
         /* Check signature and decrypt application layer */
         if (secAlgo != R_SESSION_SEC_ALGO_NONE)
         {
-            /* Check for HMAC tag and length byte */
-            if (payloadEnd + 2 > (uint32_t)msgSize)
+            /* when a signature is present, the GCM tag follows the signature */
+            if (sigAlgo != R_SESSION_SIG_ALGO_NONE)
+                authTrailerPos = payloadEnd + 2 + buffer[payloadEnd + 1]; /* sigLength already validated */
+
+            /* Check for GCM tag and length byte */
+            if (authTrailerPos + 2 > (uint32_t)msgSize)
             {
                 DEBUG_PRINTF("ERROR - truncated GCM trailer");
                 goto exit_error;
             }
 
-            if (buffer[payloadEnd] != 0x85)
+            if (buffer[authTrailerPos] != 0x85)
             {
                 DEBUG_PRINTF("ERROR - invalid GCM tag");
                 goto exit_error;
             }
 
-            uint8_t* mac = buffer + payloadEnd + 2;
-            int macSize = buffer[payloadEnd + 1];
+            uint8_t* mac = buffer + authTrailerPos + 2;
+            int macSize = buffer[authTrailerPos + 1];
 
             /* Validate MAC size (should be 16 for GCM) */
             if (macSize != 16)
@@ -900,7 +956,7 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
             }
 
             /* Check bounds for MAC data */
-            if (payloadEnd + 2 + macSize > (uint32_t)msgSize)
+            if (authTrailerPos + 2 + macSize > (uint32_t)msgSize)
             {
                 DEBUG_PRINTF("ERROR - truncated GCM MAC");
                 goto exit_error;
@@ -962,15 +1018,24 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
 
             DEBUG_PRINTF("ASDU %02x sim: %i APPID: %04x length: %i", payloadElementType, simulation, appId, asduLength);
 
+            if (asduLength < 2)
+            {
+                DEBUG_PRINTF("ERROR - invalid ASDU length: %i", asduLength);
+                goto exit_error;
+            }
+
+            /* The wire length includes its own two-byte length field. */
+            uint16_t asduPayloadLength = asduLength - 2;
+
             /* verify ASDU length field - check for overflow and bounds */
-            if (bufPos > payloadEnd || asduLength > payloadEnd - bufPos)
+            if (bufPos > payloadEnd || asduPayloadLength > payloadEnd - bufPos)
             {
                 DEBUG_PRINTF("ERROR - ASDU length too large: %i", asduLength);
                 goto exit_error;
             }
 
             /* Final bounds check before handler */
-            if (bufPos + asduLength > (uint32_t)msgSize)
+            if (bufPos + asduPayloadLength > (uint32_t)msgSize)
             {
                 DEBUG_PRINTF("ERROR - ASDU extends beyond message buffer");
                 goto exit_error;
@@ -982,14 +1047,14 @@ parseSessionMessage(RSession self, uint8_t* buffer, int msgSize, RSessionPayload
                 /* user payload */
 
                 //TODO copy ASDU payload to ???
-                handler(handlerParam, appId, buffer + bufPos, asduLength);
+                handler(handlerParam, appId, buffer + bufPos, asduPayloadLength);
             }
             else
             {
                 DEBUG_PRINTF("unexpected payload type! (expect 81h (GOOSE) or 82h (SV))");
             }
 
-            bufPos += asduLength;
+            bufPos += asduPayloadLength;
         }
     }
     else
@@ -1137,9 +1202,34 @@ encodePacket(RSession self, uint8_t payloadType, uint8_t* buffer, int bufPos, RS
         element = element->nextElement;
     }
 
+    int payloadEndPos = bufPos;
+
+    uint8_t gcmTag[16];
+    bool hasGcmTag = false;
+
+    if (self->secAlgo != R_SESSION_SEC_ALGO_NONE)
+    {
+        /* encrypt payload in place (encrypt-then-MAC: the GCM tag is appended
+           after the signature) */
+        int addPartSize = encryptedPartStartPos - startPos;
+        int encryptedPartSize = payloadEndPos - encryptedPartStartPos;
+
+        DEBUG_PRINTF("===> encrypt ====");
+
+        if (RSessionCrypto_gcmEncryptAndTag(self->currentKey, self->currentKeySize, iv, ivSize, buffer + startPos, addPartSize, buffer + encryptedPartStartPos, encryptedPartSize, gcmTag, 16) == false)
+        {
+            DEBUG_PRINTF("ERROR - encryption failed");
+        }
+        else
+        {
+            hasGcmTag = true;
+        }
+    }
+
     if (self->sigAlgo != R_SESSION_SIG_ALGO_NONE)
     {
-        int signatureCoveredLength = bufPos - startPos;
+        /* signature covers the header and the (encrypted) payload */
+        int signatureCoveredLength = payloadEndPos - startPos;
 
         DEBUG_PRINTF("Signature: %i", signatureCoveredLength);
 
@@ -1147,7 +1237,7 @@ encodePacket(RSession self, uint8_t payloadType, uint8_t* buffer, int bufPos, RS
         if (self->sigAlgo == R_SESSION_SIG_ALGO_HMAC_SHA256_256)
         {
             buffer[bufPos++] = 0x85;
-            buffer[bufPos++] = 16;
+            buffer[bufPos++] = 32; /* 32 octets */
 
             RSessionCrypto_createHMAC(buffer + startPos, signatureCoveredLength, self->currentKey, self->currentKeySize, buffer + bufPos, 32);
 
@@ -1157,7 +1247,6 @@ encodePacket(RSession self, uint8_t payloadType, uint8_t* buffer, int bufPos, RS
         {
             buffer[bufPos++] = 0x85;
             buffer[bufPos++] = 16;
-            //buffer[bufPos++] = 0x20; /* 32 octets */
 
             RSessionCrypto_createHMAC(buffer + startPos, signatureCoveredLength, self->currentKey, self->currentKeySize, buffer + bufPos, 16);
 
@@ -1169,32 +1258,13 @@ encodePacket(RSession self, uint8_t payloadType, uint8_t* buffer, int bufPos, RS
         }
     }
 
-    int payloadEndPos = bufPos;
-
-    if (self->secAlgo != R_SESSION_SEC_ALGO_NONE)
+    if (hasGcmTag)
     {
-        /* create signature and encrypt payload */
-
+        /* append GCM tag after the signature */
         buffer[bufPos++] = 0x85;
         buffer[bufPos++] = 16;
-
-        int addPartSize = encryptedPartStartPos - startPos;
-        int encryptedPartSize = payloadEndPos - encryptedPartStartPos;
-
-#if (DEBUG_RSESSION == 1)
-        printBuffer(buffer + startPos, bufPos - startPos);
-#endif
-
-        DEBUG_PRINTF("===> encrypt ====");
-
-        if (RSessionCrypto_gcmEncryptAndTag(self->currentKey, self->currentKeySize, iv, ivSize, buffer + startPos, addPartSize, buffer + encryptedPartStartPos, encryptedPartSize, buffer + bufPos, 16) == false)
-        {
-            DEBUG_PRINTF("ERROR - encryption failed");
-        }
-        else
-        {
-            bufPos += 16;
-        }
+        memcpy(buffer + bufPos, gcmTag, 16);
+        bufPos += 16;
     }
 
     self->spduNumber++;
@@ -1262,9 +1332,9 @@ RSession_sendMessage(RSession self, RSessionProtocol_SPDU_ID spduId, bool simula
 void
 RSession_setBufferSize(RSession self, uint16_t bufferSize)
 {
-    if (self->payloadBuffer)
+    if (self->sendBuffer || self->payloadBuffer)
     {
-        /* size cannot be changed while a payload buffer is allocated */
+        /* size cannot be changed while buffers are allocated */
         return;
     }
 
@@ -1325,37 +1395,79 @@ RSession_receiveMessage(RSession self, RSessionPayloadElementHandler handler, vo
 RSessionError
 RSession_addKey(RSession self, uint32_t keyId, uint8_t* key, int keyLength, RSecurityAlgorithm secAlgo, RSignatureAlgorithm sigAlgo)
 {
-    RSessionKeyMaterial keyMaterial = RSessionKeyMaterial_create(keyId, key, keyLength, secAlgo, sigAlgo);
+    if (keyId == 0 || key == NULL || keyLength <= 0 || keyLength > R_SESSION_MAX_KEY_SIZE)
+        return R_SESSION_ERROR_INVALID_KEY;
 
-    if (keyMaterial)
+    /* validate algorithm identifiers */
+    if (secAlgo < R_SESSION_SEC_ALGO_NONE || secAlgo > R_SESSION_SEC_ALGO_AES_256_GCM)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    if (sigAlgo < R_SESSION_SIG_ALGO_NONE || sigAlgo > R_SESSION_SIG_ALGO_HMAC_SHA3_256)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    /* AES-GCM is an authenticated encryption algorithm (AEAD) - combining it
+       with an additional signature algorithm is not supported */
+    if (secAlgo != R_SESSION_SEC_ALGO_NONE && sigAlgo != R_SESSION_SIG_ALGO_NONE)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    /* enforce key size matching the encryption algorithm */
+    if (secAlgo == R_SESSION_SEC_ALGO_AES_128_GCM && keyLength != 16)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    if (secAlgo == R_SESSION_SEC_ALGO_AES_256_GCM && keyLength != 32)
+        return R_SESSION_ERROR_INVALID_KEY;
+
+    Semaphore_wait(self->keyListLock);
+
+    if (getKeyById(self, keyId) != NULL)
     {
-        Semaphore_wait(self->keyListLock);
-        LinkedList_add(self->keyList, keyMaterial);
+        /* key ID already in use */
         Semaphore_post(self->keyListLock);
+        return R_SESSION_ERROR_INVALID_KEY;
+    }
 
-        return R_SESSION_ERROR_OK;
-    }
-    else
+    int freeSlot = -1;
+    int i;
+
+    for (i = 0; i < R_SESSION_MAX_KEYS; i++)
     {
-        return R_SESSION_ERROR_OUT_OF_MEMORY;
+        if (self->keyStore[i].keyId == 0)
+        {
+            freeSlot = i;
+            break;
+        }
     }
+
+    if (freeSlot < 0)
+    {
+        Semaphore_post(self->keyListLock);
+        return R_SESSION_ERROR_KEY_QUEUE_FULL;
+    }
+
+    RSessionKeyMaterial keyMaterial = &self->keyStore[freeSlot];
+
+    keyMaterial->keyId = keyId;
+    keyMaterial->keyLength = keyLength;
+    keyMaterial->secAlgo = secAlgo;
+    keyMaterial->sigAlgo = sigAlgo;
+    memcpy(keyMaterial->key, key, keyLength);
+
+    Semaphore_post(self->keyListLock);
+
+    return R_SESSION_ERROR_OK;
 }
 
 static RSessionKeyMaterial
 getKeyById(RSession self, uint32_t keyId)
 {
-    LinkedList keyElem = LinkedList_getNext(self->keyList);
+    int i;
 
-    while (keyElem)
+    for (i = 0; i < R_SESSION_MAX_KEYS; i++)
     {
-        RSessionKeyMaterial keyMaterial = (RSessionKeyMaterial) LinkedList_getData(keyElem);
-
-        if (keyMaterial->keyId == keyId)
+        if (self->keyStore[i].keyId != 0 && self->keyStore[i].keyId == keyId)
         {
-            return keyMaterial;
+            return &self->keyStore[i];
         }
-
-        keyElem = LinkedList_getNext(keyElem);
     }
 
     return NULL;
@@ -1372,9 +1484,14 @@ RSession_removeKey(RSession self, uint32_t keyId)
 
     if (keyMaterial)
     {
-        LinkedList_remove(self->keyList, keyMaterial);
+        /* keyId = 0 marks the slot as free */
+        memset(keyMaterial, 0, sizeof(struct sRSessionKeyMaterial));
 
-        RSessionKeyMaterial_destroy(keyMaterial);
+        if (self->currentKeyId == keyId)
+        {
+            /* active key removed! */
+            clearCurrentKey(self);
+        }
     }
     else
     {
@@ -1382,12 +1499,6 @@ RSession_removeKey(RSession self, uint32_t keyId)
     }
 
     Semaphore_post(self->keyListLock);
-
-    if (self->currentKeyId == keyId)
-    {
-        /* active key removed! */
-        self->currentKeyId = 0;
-    }
 
     return retVal;
 }
@@ -1397,11 +1508,9 @@ RSession_removeAllKeys(RSession self)
 {
     Semaphore_wait(self->keyListLock);
 
-    LinkedList_destroyDeep(self->keyList, (LinkedListValueDeleteFunction)RSessionKeyMaterial_destroy);
+    memset(self->keyStore, 0, sizeof(self->keyStore));
 
-    self->keyList = LinkedList_create();
-
-    self->currentKeyId = 0;
+    clearCurrentKey(self);
 
     Semaphore_post(self->keyListLock);
 }
@@ -1412,24 +1521,11 @@ RSession_removeAllKeys(RSession self)
 RSessionError
 RSession_setActiveKey(RSession self, uint32_t keyId)
 {
-    RSessionError retVal = R_SESSION_ERROR_OK;
+    RSessionError retVal;
 
     Semaphore_wait(self->keyListLock);
 
-    RSessionKeyMaterial keyMaterial = getKeyById(self, keyId);
-
-    if (keyMaterial)
-    {
-        self->currentKeySize = keyMaterial->keyLength;
-        self->currentKey = keyMaterial->key;
-        self->currentKeyId = keyMaterial->keyId;
-        self->currentSecAlgo = keyMaterial->secAlgo;
-        self->currentSigAlgo = keyMaterial->sigAlgo;
-    }
-    else
-    {
-        retVal = R_SESSION_ERROR_INVALID_KEY;
-    }
+    retVal = setActiveKeyLocked(self, keyId);
 
     Semaphore_post(self->keyListLock);
 
@@ -1455,9 +1551,6 @@ RSession_destroy(RSession self)
 
         if (self->payloadBuffer)
             GLOBAL_FREEMEM(self->payloadBuffer);
-
-        if (self->keyList)
-            LinkedList_destroyDeep(self->keyList, (LinkedListValueDeleteFunction)RSessionKeyMaterial_destroy);
 
         if (self->keyListLock)
             Semaphore_destroy(self->keyListLock);

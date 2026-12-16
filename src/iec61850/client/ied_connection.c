@@ -651,7 +651,8 @@ informationReportHandler(void* parameter, char* domainName, char* variableListNa
     if (value)
     {
         if (DEBUG_IED_CLIENT)
-            printf("IED_CLIENT: received information report for %s\n", variableListName);
+            printf("IED_CLIENT: received information report for %s\n",
+                variableListName ? variableListName : "(no-list-name)");
 
         if (domainName == NULL)
         {
@@ -661,19 +662,22 @@ informationReportHandler(void* parameter, char* domainName, char* variableListNa
             }
             else
             {
-                if (strcmp(variableListName, "LastApplError") == 0)
+                if (variableListName && (strcmp(variableListName, "LastApplError") == 0))
                     handleLastApplErrorMessage(self, value);
                 else
                 {
                     if (DEBUG_IED_CLIENT)
-                        printf("IED_CLIENT: Received unknown variable list report for list: %s\n", variableListName);
+                        printf("IED_CLIENT: Received unknown variable list report for list: %s\n",
+                            variableListName ? variableListName : "(no-list-name)");
                 }
             }
         }
         else
         {
             if (DEBUG_IED_CLIENT)
-                printf("IED_CLIENT: RCVD CommandTermination for %s/%s\n", domainName, variableListName);
+                printf("IED_CLIENT: RCVD CommandTermination for %s/%s\n",
+                    domainName ? domainName : "(no-domain)",
+                    variableListName ? variableListName : "(no-list-name)");
 
             Semaphore_wait(self->clientControlsLock);
 
@@ -699,7 +703,9 @@ informationReportHandler(void* parameter, char* domainName, char* variableListNa
     else
     {
         if (DEBUG_IED_CLIENT)
-            printf("IED_CLIENT: report for %s/%s: value invalid\n", domainName, variableListName);
+            printf("IED_CLIENT: report for %s/%s: value invalid\n",
+                domainName ? domainName : "(no-domain)",
+                variableListName ? variableListName : "(no-list-name)");
     }
 }
 
@@ -3873,7 +3879,8 @@ IedConnection_getDataSetDirectory(IedConnection self, IedClientError* error, con
 
             if (domainId == NULL)
             {
-                *error = IED_ERROR_OBJECT_REFERENCE_INVALID;
+                if (error)
+                    *error = IED_ERROR_OBJECT_REFERENCE_INVALID;
                 goto exit_function;
             }
 
@@ -3881,7 +3888,8 @@ IedConnection_getDataSetDirectory(IedConnection self, IedClientError* error, con
 
             if (strlen(itemIdRef) > DATA_SET_MAX_NAME_LENGTH)
             {
-                *error = IED_ERROR_OBJECT_REFERENCE_INVALID;
+                if (error)
+                    *error = IED_ERROR_OBJECT_REFERENCE_INVALID;
                 goto exit_function;
             }
 
@@ -3896,7 +3904,8 @@ IedConnection_getDataSetDirectory(IedConnection self, IedClientError* error, con
         isAssociationSpecific = true;
     }
 
-    MmsError mmsError;
+    MmsError mmsError = MMS_ERROR_NONE;
+    bool errorSet = false;
 
     LinkedList entries;
 
@@ -3919,7 +3928,18 @@ IedConnection_getDataSetDirectory(IedConnection self, IedClientError* error, con
 
             char* objectReference = MmsMapping_varAccessSpecToObjectReference(varAccessSpec);
 
-            LinkedList_add(dataSetMembers, objectReference);
+            if (objectReference == NULL)
+            {
+                /* invalid list entry or list entry is not compliant with IEC 61850-8-1 (e.g. not a domain variable) */
+                if (error)
+                    *error = IED_ERROR_UNEXPECTED_VALUE_RECEIVED;
+
+                errorSet = true;
+            }
+            else
+            {
+                LinkedList_add(dataSetMembers, objectReference);
+            }
 
             entry = LinkedList_getNext(entry);
         }
@@ -3930,7 +3950,8 @@ IedConnection_getDataSetDirectory(IedConnection self, IedClientError* error, con
         LinkedList_destroyDeep(entries, (LinkedListValueDeleteFunction) MmsVariableAccessSpecification_destroy);
     }
 
-    *error = iedConnection_mapMmsErrorToIedError(mmsError);
+    if (errorSet == false && error)
+        *error = iedConnection_mapMmsErrorToIedError(mmsError);
 
 exit_function:
     return dataSetMembers;
@@ -3963,7 +3984,15 @@ getDataSetDirectoryAsyncHandler(uint32_t invokeId, void* parameter, MmsError mms
 
                 char* objectReference = MmsMapping_varAccessSpecToObjectReference(varAccessSpec);
 
-                LinkedList_add(dataSetMembers, objectReference);
+                if (objectReference == NULL)
+                {
+                    /* invalid list entry or list entry is not compliant with IEC 61850-8-1 (e.g. not a domain variable) */
+                    err = IED_ERROR_UNEXPECTED_VALUE_RECEIVED;
+                }
+                else
+                {
+                    LinkedList_add(dataSetMembers, objectReference);
+                }
 
                 specElem = LinkedList_getNext(specElem);
             }

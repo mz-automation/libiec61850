@@ -71,7 +71,7 @@ Hal_getMonotonicTimeInNs()
 
     struct timespec ts;
 
-    if (clock_gettime(CLOCK_REALTIME, &ts) == 0)
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
     {
         nsTime = ts.tv_sec * 1000000000UL;
         nsTime += ts.tv_nsec;

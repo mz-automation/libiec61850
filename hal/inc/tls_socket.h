@@ -50,14 +50,17 @@ typedef struct sTLSSocket* TLSSocket;
 /**
  * \brief This function create a new TLSSocket instance using the given Socket instance
  *
- * NOTE: This function also has to perform the TLS handshake
+ * This function initializes the TLS connection without waiting for its initial
+ * handshake. The handshake is advanced by the non-blocking read/write functions
+ * and by TLSSocket_tick. A returned socket is not yet authenticated.
+ * Call TLSSocket_tick periodically even when no application data is flowing.
  *
  * \param socket the socket instance to use for the TLS connection
  * \param configuration the TLS configuration object to use
  * \param storeClientCert if true, the client certificate will be stored
  *                        for later access by \ref TLSSocket_getPeerCertificate
  *
- * \return new TLS connection instance
+ * \return new TLS connection instance, or NULL if initialization failed
  */
 PAL_API TLSSocket
 TLSSocket_create(Socket socket, TLSConfiguration configuration, bool storeClientCert);
@@ -74,13 +77,13 @@ PAL_API bool
 TLSSocket_performHandshake(TLSSocket self);
 
 /**
- * \brief Perform TLS connection related housekeeping tasks, including renegotiation scheduling and timeout enforcement.
+ * \brief Advance the initial handshake and perform TLS housekeeping, including renegotiation scheduling and timeout enforcement.
  *
  * Must be called periodically (e.g. every 100 ms) from the connection loop
  * even when no application data is flowing, so that renegotiation is
  * initiated and progressed without depending on TLSSocket_read/write calls.
  *
- * \return false when the TLS connection must be closed (renegotiation failed
+ * \return false when the TLS connection must be closed (initial handshake or renegotiation failed
  *         or timed out), true otherwise.
  */
 PAL_API bool
@@ -100,7 +103,9 @@ TLSSocket_getPeerCertificate(TLSSocket self, int* certSize);
  * \brief read from socket to local buffer (non-blocking)
  *
  * The function shall return immediately if no data is available. In this case
- * the function returns 0. If an error happens the function shall return -1.
+ * the function returns 0. A pending initial handshake is advanced without
+ * blocking and returns 0 until application data is available. If an error
+ * happens the function shall return -1.
  *
  * \param self the client, connection or server socket instance
  * \param buf the buffer where the read bytes are copied to
@@ -113,6 +118,10 @@ TLSSocket_read(TLSSocket self, uint8_t* buf, int size);
 
 /**
  * \brief send a message through the socket
+ *
+ * A pending initial handshake is advanced without blocking. Returns 0 when
+ * more network data is required before application bytes can be sent. The caller
+ * must retain and retry unsent bytes.
  *
  * Implementation of this function is MANDATORY
  *

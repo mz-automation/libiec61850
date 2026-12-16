@@ -19,7 +19,8 @@ reportCallbackFunction(void* parameter, ClientReport report)
     printf("received report for %s\n", ClientReport_getRcbReference(report));
 
     int i;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 4; i++)
+    {
         ReasonForInclusion reason = ClientReport_getReasonForInclusion(report, i);
 
         if (reason != IEC61850_REASON_NOT_INCLUDED) {
@@ -36,7 +37,8 @@ securityEventHandler(void* parameter, TLSEventLevel eventLevel, int eventCode, c
 
     char* peerAddr = TLSConnection_getPeerAddress(con, NULL);
 
-    printf("[SECURITY EVENT] %s (%s)(t: %i, c: %i)\n", msg, peerAddr, eventLevel, eventCode);
+    printf("[SECURITY EVENT] %s (%s)(t: %i, c: %i)\n", msg ? msg : "(empty)", peerAddr ? peerAddr : "unknown",
+        eventLevel, eventCode);
 
     free(peerAddr);
 }
@@ -57,17 +59,20 @@ int main(int argc, char** argv) {
 
     TLSConfiguration_setEventHandler(tlsConfig, securityEventHandler, NULL);
 
-    if (!TLSConfiguration_setOwnKeyFromFile(tlsConfig, "client.key", NULL)) {
+    if (!TLSConfiguration_setOwnKeyFromFile(tlsConfig, "client_CA1_1.key", NULL))
+    {
         printf("ERROR: Failed to load private key!\n");
         return 0;
     }
 
-    if (!TLSConfiguration_setOwnCertificateFromFile(tlsConfig, "client.crt")) {
+    if (!TLSConfiguration_setOwnCertificateFromFile(tlsConfig, "client_CA1_1.pem"))
+    {
         printf("ERROR: Failed to load own certificate!\n");
         return 0;
     }
 
-    if (!TLSConfiguration_addCACertificateFromFile(tlsConfig, "root_CA1.pem")) {
+    if (!TLSConfiguration_addCACertificateFromFile(tlsConfig, "root_CA1.pem"))
+    {
         printf("ERROR: Failed to load root certificate\n");
         return 0;
     }
@@ -78,7 +83,10 @@ int main(int argc, char** argv) {
 
     IedConnection_connect(con, &error, hostname, -1);
 
-    if (error == IED_ERROR_OK) {
+    if (error == IED_ERROR_OK)
+    {
+        printf("MMS connection established\n");
+        fflush(stdout);
 
         LinkedList serverDirectory = IedConnection_getServerDirectory(con, &error, false);
 
@@ -91,7 +99,8 @@ int main(int argc, char** argv) {
         /* read an analog measurement value from server */
         MmsValue* value = IedConnection_readObject(con, &error, "simpleIOGenericIO/GGIO1.AnIn1.mag.f", IEC61850_FC_MX);
 
-        if (value != NULL) {
+        if (value)
+        {
             float fval = MmsValue_toFloat(value);
             printf("read float value: %f\n", fval);
             MmsValue_delete(value);

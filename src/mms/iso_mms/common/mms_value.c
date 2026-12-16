@@ -1955,11 +1955,10 @@ MmsValue_getBinaryTimeAsUtcMs(const MmsValue* self)
 
     if (self->value.binaryTime.size == 6)
     {
-
         uint16_t daysDiff;
 
-        daysDiff = binaryTimeBuf[4] * 256;
-        daysDiff += binaryTimeBuf[5];
+        daysDiff =  (uint16_t)binaryTimeBuf[4] * 256U;
+        daysDiff += (uint16_t)binaryTimeBuf[5];
 
         uint64_t mmsTime;
 
@@ -1970,10 +1969,10 @@ MmsValue_getBinaryTimeAsUtcMs(const MmsValue* self)
 
     uint32_t msSinceMidnight = 0;
 
-    msSinceMidnight = binaryTimeBuf[0] << 24;
-    msSinceMidnight += binaryTimeBuf[1] << 16;
-    msSinceMidnight += binaryTimeBuf[2] << 8;
-    msSinceMidnight += binaryTimeBuf[3];
+    msSinceMidnight =  (uint32_t)binaryTimeBuf[0] << 24U;
+    msSinceMidnight += (uint32_t)binaryTimeBuf[1] << 16U;
+    msSinceMidnight += (uint32_t)binaryTimeBuf[2] << 8U;
+    msSinceMidnight += (uint32_t)binaryTimeBuf[3];
 
     timestamp += msSinceMidnight;
 
@@ -2043,10 +2042,10 @@ MmsValue_setVisibleString(MmsValue* self, const char* string)
 const char*
 MmsValue_toString(MmsValue* self)
 {
-    if ((self->type == MMS_VISIBLE_STRING) || (self->type == MMS_STRING))
-        return self->value.visibleString.buf;
+    if (self && ((self->type == MMS_VISIBLE_STRING) || (self->type == MMS_STRING)))
+        return (self->value.visibleString.buf ? self->value.visibleString.buf : "");
 
-    return NULL;
+    return "";
 }
 
 int

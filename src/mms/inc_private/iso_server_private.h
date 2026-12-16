@@ -39,6 +39,15 @@ IsoConnection_destroy(IsoConnection self);
 LIB61850_INTERNAL void
 IsoConnection_callTickHandler(IsoConnection self);
 
+LIB61850_INTERNAL bool
+IsoConnection_tickTLS(IsoConnection self);
+
+LIB61850_INTERNAL bool
+IsoConnection_isTLSConnectionPending(IsoConnection self);
+
+LIB61850_INTERNAL void
+IsoServer_tickTLSConnections(IsoServer self);
+
 LIB61850_INTERNAL void
 IsoConnection_handleTcpConnection(IsoConnection self, bool isSingleThread);
 

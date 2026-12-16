@@ -36,12 +36,13 @@ main(int argc, char **argv)
 
     RSession rSession = RSession_create();
 
-    if (rSession) {
-
+    if (rSession)
+    {
         signal(SIGINT, sigint_handler);
 
         /* Call RSession_setLocalAddress to use a particular interface to send the R-GOOSE messages */
         //RSession_setLocalAddress(rSession, "169.254.110.126", -1);
+        RSession_setLocalAddress(rSession, "0.0.0.0", -1);
         RSession_setRemoteAddress(rSession, dstAddress, 102);
 
         LinkedList dataSetValues = LinkedList_create();
@@ -63,7 +64,8 @@ main(int argc, char **argv)
         RSession_addKey(rSession, 1, (uint8_t*)key, 16, R_SESSION_SEC_ALGO_AES_128_GCM, R_SESSION_SIG_ALGO_NONE);
         RSession_setActiveKey(rSession, 1);
 
-        if (publisher) {
+        if (publisher)
+        {
             GoosePublisher_setGoCbRef(publisher, "simpleIOGenericIO/LLN0$GO$gcbAnalogValues");
             GoosePublisher_setConfRev(publisher, 1);
             GoosePublisher_setDataSetRef(publisher, "simpleIOGenericIO/LLN0$AnalogValues");
@@ -71,19 +73,23 @@ main(int argc, char **argv)
 
             RSession_start(rSession);
 
-            while (running) {
+            while (running)
+            {
                 int i = 0;
 
-                for (i = 0; i < 6; i++) {
+                for (i = 0; i < 6; i++)
+                {
                     Thread_sleep(200);
 
-                    if (i == 5) {
+                    if (i == 5)
+                    {
                         MmsValue_setInt32(mmsIntVal, ++intVal);
                         MmsValue_setBinaryTime(mmsTimeValue, Hal_getTimeInMs());
                         GoosePublisher_increaseStNum(publisher);
                     }
 
-                    if (GoosePublisher_publish(publisher, dataSetValues) == -1) {
+                    if (GoosePublisher_publish(publisher, dataSetValues) == -1)
+                    {
                         printf("Error sending message!\n");
                     }
 
@@ -94,13 +100,15 @@ main(int argc, char **argv)
 
             GoosePublisher_destroy(publisher);
         }
-        else {
+        else
+        {
             printf("Failed to create GOOSE publisher. Reason can be that the Ethernet interface doesn't exist or root permission are required.\n");
         }
 
         LinkedList_destroyDeep(dataSetValues, (LinkedListValueDeleteFunction) MmsValue_delete);
     }
-    else {
+    else
+    {
         printf("Failed to create RSession instance\n");
     }
 

@@ -1,6 +1,6 @@
 # README libIEC61850
 
-This file is part of the documentation of **libIEC61850** (version 1.6.2). More documentation can be found online at http://libiec61850.com.
+This file is part of the documentation of **libIEC61850** (version 1.6.3). More documentation can be found online at http://libiec61850.com.
 
 The API documentation can be found here:
 * C API: https://support.mz-automation.de/doc/libiec61850/c/latest/
@@ -88,10 +88,17 @@ You can test the server examples by using a generic client or the provided clien
 
 The library has an implementation-agnostic interface for TLS configuration.
 
-Currently it comes with two different implementations of this interface:
+The TLS interface supports these backends:
 
 - mbedtls 2.28 LTS version, which supports TLS versions up to TLS 1.2
 - mbedtls 3.6.0 version, which supports TLS 1.2 and 1.3 only
+- OpenSSL 3.5.7 for MMS TLS
+
+For OpenSSL MMS TLS support, place the OpenSSL 3.5.7 SDK in
+`dependencies/OpenSSL-3.5.7-LTS` and configure CMake with `-DWITH_OPENSSL=ON`.
+The SDK must contain `include/openssl/ssl.h` and matching libraries for the
+selected compiler and target platform. Placing the SDK alone does not change
+the default mbedTLS selection. R-GOOSE and R-SMV remain mbedTLS-only.
 
 ### mbedtls 2.28
 

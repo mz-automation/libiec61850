@@ -634,7 +634,7 @@ mmsServer_handleWriteRequest(MmsServerConnection connection, uint8_t* buffer, in
     if (writeRequest->variableAccessSpecification.present == VariableAccessSpecification_PR_variableListName)
     {
         handleWriteNamedVariableListRequest(connection, writeRequest, invokeId, response);
-        goto exit_function;
+        goto unlock_and_exit_function;
     }
     else if (writeRequest->variableAccessSpecification.present == VariableAccessSpecification_PR_listOfVariable)
     {
@@ -643,19 +643,19 @@ mmsServer_handleWriteRequest(MmsServerConnection connection, uint8_t* buffer, in
         if (numberOfWriteItems < 1)
         {
             mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_REQUEST_INVALID_ARGUMENT, response);
-            goto exit_function;
+            goto unlock_and_exit_function;
         }
 
         if (numberOfWriteItems > CONFIG_MMS_WRITE_SERVICE_MAX_NUMBER_OF_WRITE_ITEMS)
         {
             mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_OTHER, response);
-            goto exit_function;
+            goto unlock_and_exit_function;
         }
 
         if (writeRequest->listOfData.list.count != numberOfWriteItems)
         {
             mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_REQUEST_INVALID_ARGUMENT, response);
-            goto exit_function;
+            goto unlock_and_exit_function;
         }
 
         MmsDataAccessError
@@ -826,7 +826,17 @@ mmsServer_handleWriteRequest(MmsServerConnection connection, uint8_t* buffer, in
                     }
                     else /* select sub-array with start-index and number-of-elements */
                     {
-                        if (MmsValue_getType(value) != MMS_ARRAY)
+                        int arraySize = (int) MmsValue_getArraySize(cachedArray);
+
+                        if (index < 0 || numberOfElements <= 0 || index > arraySize ||
+                            numberOfElements > arraySize - index)
+                        {
+                            accessResults[i] = DATA_ACCESS_ERROR_OBJECT_ATTRIBUTE_INCONSISTENT;
+                            goto end_of_main_loop;
+                        }
+
+                        if ((MmsValue_getType(value) != MMS_ARRAY) ||
+                            (MmsValue_getArraySize(value) != (uint32_t) numberOfElements))
                         {
                             accessResults[i] = DATA_ACCESS_ERROR_TYPE_INCONSISTENT;
                             goto end_of_main_loop;
@@ -837,17 +847,21 @@ mmsServer_handleWriteRequest(MmsServerConnection connection, uint8_t* buffer, in
                         for (elementNo = 0; elementNo < numberOfElements; elementNo++)
                         {
                             MmsValue* newElement = MmsValue_getElement(value, elementNo);
-                            MmsValue* elementValue = MmsValue_getElement(cachedArray, index++);
+                            MmsValue* elementValue = MmsValue_getElement(cachedArray, index + elementNo);
 
-                            if ((elementValue == NULL) || (newElement == NULL))
+                            if ((elementValue == NULL) || (newElement == NULL) ||
+                                (MmsValue_equalTypes(elementValue, newElement) == false))
                             {
                                 accessResults[i] = DATA_ACCESS_ERROR_TYPE_INCONSISTENT;
                                 goto end_of_main_loop;
                             }
 
-                            if (MmsValue_update(elementValue, newElement) == false)
+                            accessResults[i] = mmsServer_setValueEx(connection->server, domain, nameIdStr,
+                                    newElement, connection, index + elementNo, NULL);
+
+                            if ((accessResults[i] != DATA_ACCESS_ERROR_SUCCESS) &&
+                                (accessResults[i] != DATA_ACCESS_ERROR_SUCCESS_NO_UPDATE))
                             {
-                                accessResults[i] = DATA_ACCESS_ERROR_TYPE_INCONSISTENT;
                                 goto end_of_main_loop;
                             }
                         }
@@ -897,12 +911,14 @@ mmsServer_handleWriteRequest(MmsServerConnection connection, uint8_t* buffer, in
     {
         /* unknown request type */
         mmsMsg_createMmsRejectPdu(&invokeId, MMS_ERROR_REJECT_REQUEST_INVALID_ARGUMENT, response);
-        goto exit_function;
+        goto unlock_and_exit_function;
     }
 
-exit_function:
+unlock_and_exit_function:
 
     MmsServer_unlockModel(connection->server);
+
+exit_function:
 
     asn_DEF_MmsPdu.free_struct(&asn_DEF_MmsPdu, mmsPdu, 0);
 }

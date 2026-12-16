@@ -111,6 +111,7 @@ struct sIsoClientConnection
 
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
     Semaphore tickMutex;
+    Semaphore socketMutex;
 #endif
 
     uint8_t* cotpReadBuf;
@@ -194,6 +195,7 @@ IsoClientConnection_create(TLSConfiguration tlsConfiguration, IsoConnectionParam
         self->stateMutex = Semaphore_create(1);
         self->transmitBufferMutex = Semaphore_create(1);
         self->tickMutex = Semaphore_create(1);
+        self->socketMutex = Semaphore_create(1);
 #if (CONFIG_MMS_SUPPORT_TLS == 1)
         self->tlsConfigMutex = Semaphore_create(1);
 #endif /* (CONFIG_MMS_SUPPORT_TLS == 1) */
@@ -301,25 +303,23 @@ sendConnectionRequestMessage(IsoClientConnection self)
         if (self->usedTlsConfiguration)
         {
             TLSConfiguration_setClientMode(self->usedTlsConfiguration);
-
-            /* create TLSSocket and start TLS authentication */
-            TLSSocket tlsSocket = TLSSocket_create(self->socket, self->usedTlsConfiguration, false);
-
-            if (tlsSocket)
-                self->cotpConnection->tlsSocket = tlsSocket;
-            else
-            {
-                if (DEBUG_ISO_CLIENT)
-                    printf("ISO_CLIENT: TLS handshake failed!\n");
-
+            self->tlsSocket = TLSSocket_create(self->socket, self->usedTlsConfiguration, false);
+            if (self->tlsSocket == NULL)
                 return false;
-            }
         }
+        self->cotpConnection->tlsSocket = self->tlsSocket;
 #endif /* (CONFIG_MMS_SUPPORT_TLS == 1) */
 
         /* COTP (ISO transport) handshake */
-        CotpIndication cotpIndication =
-                CotpConnection_sendConnectionRequestMessage(self->cotpConnection, self->parameters);
+    #if (CONFIG_MMS_THREADLESS_STACK != 1)
+        Semaphore_wait(self->socketMutex);
+    #endif
+
+        CotpIndication cotpIndication = CotpConnection_sendConnectionRequestMessage(self->cotpConnection, self->parameters);
+
+    #if (CONFIG_MMS_THREADLESS_STACK != 1)
+        Semaphore_post(self->socketMutex);
+    #endif
 
         if (cotpIndication != COTP_OK)
             return false;
@@ -376,7 +376,15 @@ sendAcseInitiateRequest(IsoClientConnection self)
     IsoSession_createConnectSpdu(self->session, self->parameters, sessionBuffer,
             presentationBuffer);
 
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore_wait(self->socketMutex);
+#endif
+
     CotpConnection_sendDataMessage(self->cotpConnection, sessionBuffer);
+
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore_post(self->socketMutex);
+#endif
 
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
     Semaphore_post(self->transmitBufferMutex);
@@ -386,13 +394,30 @@ sendAcseInitiateRequest(IsoClientConnection self)
 static void
 releaseSocket(IsoClientConnection self)
 {
-    if (self->socket)
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore_wait(self->socketMutex);
+    Semaphore_wait(self->stateMutex);
+
+    Socket socket = self->socket;
+    self->socket = NULL;
+
+    Semaphore_post(self->stateMutex);
+
+    if (socket)
     {
+#else
+    Socket socket = self->socket;
+    self->socket = NULL;
+
+    if (socket)
+    {
+#endif
 #if (CONFIG_MMS_SUPPORT_TLS == 1)
         if (self->cotpConnection->tlsSocket)
         {
             TLSSocket_close(self->cotpConnection->tlsSocket);
             self->cotpConnection->tlsSocket = NULL;
+            self->tlsSocket = NULL;
         }
 
         if (self->usedTlsConfiguration)
@@ -402,9 +427,12 @@ releaseSocket(IsoClientConnection self)
         }
 #endif
 
-        Socket_destroy(self->socket);
-        self->socket = NULL;
+        Socket_destroy(socket);
     }
+
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore_post(self->socketMutex);
+#endif
 }
 
 /*
@@ -442,7 +470,11 @@ IsoClientConnection_handleConnection(IsoClientConnection self)
             {
                 if (sendConnectionRequestMessage(self))
                 {
-                    self->nextReadTimeout = Hal_getMonotonicTimeInMs() + self->readTimeoutInMs;
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+                    /* TLS and the COTP request share the original connect budget. */
+                    if (self->tlsSocket == NULL)
+#endif
+                        self->nextReadTimeout = Hal_getMonotonicTimeInMs() + self->readTimeoutInMs;
                     nextState = INT_STATE_WAIT_FOR_COTP_CONNECT_RESP;
                 }
                 else
@@ -496,6 +528,17 @@ IsoClientConnection_handleConnection(IsoClientConnection self)
             }
             else
             {
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+                if (self->tlsSocket && !TLSSocket_tick(self->tlsSocket))
+                {
+                    IsoClientConnection_releaseTransmitBuffer(self);
+                    self->callback(ISO_IND_ASSOCIATION_FAILED, self->callbackParameter, NULL);
+                    nextState = INT_STATE_CLOSE_ON_ERROR;
+                    break;
+                }
+                if (self->tlsSocket)
+                    CotpConnection_flushBuffer(self->cotpConnection);
+#endif
                 TpktState packetState = CotpConnection_readToTpktBuffer(self->cotpConnection);
 
                 if (packetState == TPKT_PACKET_COMPLETE)
@@ -775,6 +818,8 @@ IsoClientConnection_associateAsync(IsoClientConnection self, uint32_t connectTim
 
     /* Create socket and start connect */
 
+    releaseSocket(self);
+
     self->socket = TcpSocket_create();
 
     if (self->socket == NULL)
@@ -831,8 +876,7 @@ exit_function:
 
     if (!success)
     {
-        Socket_destroy(self->socket);
-        self->socket = NULL;
+        releaseSocket(self);
 
         setIntState(self, INT_STATE_ERROR);
         setState(self, STATE_ERROR);
@@ -842,7 +886,8 @@ exit_function:
     else
     {
         if (DEBUG_ISO_CLIENT)
-            printf("ISO_CLIENT: Started async connect to %s:%i\n", self->parameters->hostname, self->parameters->tcpPort);
+            printf("ISO_CLIENT: Started async connect to %s:%i\n",
+                self->parameters->hostname ? self->parameters->hostname : "unknown-host", self->parameters->tcpPort);
 
 #if (CONFIG_MMS_SUPPORT_TLS == 1)
 
@@ -875,6 +920,10 @@ exit_function:
 void
 IsoClientConnection_sendMessage(IsoClientConnection self, ByteBuffer* payloadBuffer)
 {
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore_wait(self->socketMutex);
+#endif
+
     if (getState(self) == STATE_CONNECTED)
     {
         struct sBufferChain payloadBCMemory;
@@ -908,6 +957,8 @@ IsoClientConnection_sendMessage(IsoClientConnection self, ByteBuffer* payloadBuf
     }
 
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore_post(self->socketMutex);
+
     /* release transmit buffer for use by API client */
     Semaphore_post(self->transmitBufferMutex);
 #endif /* (CONFIG_MMS_THREADLESS_STACK != 1) */
@@ -1001,6 +1052,7 @@ IsoClientConnection_destroy(IsoClientConnection self)
     Semaphore_destroy(self->transmitBufferMutex);
     Semaphore_destroy(self->stateMutex);
     Semaphore_destroy(self->tickMutex);
+    Semaphore_destroy(self->socketMutex);
 #if (CONFIG_MMS_SUPPORT_TLS == 1)
     Semaphore_destroy(self->tlsConfigMutex);
 #endif
@@ -1053,7 +1105,16 @@ sendAbortMessage(IsoClientConnection self)
 
     IsoSession_createAbortSpdu(self->session, sessionBuffer, presentationBuffer);
 
-    CotpConnection_sendDataMessage(self->cotpConnection, sessionBuffer);
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore_wait(self->socketMutex);
+#endif
+
+    if (self->socket)
+        CotpConnection_sendDataMessage(self->cotpConnection, sessionBuffer);
+
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore_post(self->socketMutex);
+#endif
 
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
     Semaphore_post(self->transmitBufferMutex);
@@ -1096,7 +1157,16 @@ IsoClientConnection_release(IsoClientConnection self)
 
     IsoSession_createFinishSpdu(NULL, sessionBuffer, presentationBuffer);
 
-    CotpConnection_sendDataMessage(self->cotpConnection, sessionBuffer);
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore_wait(self->socketMutex);
+#endif
+
+    if (self->socket)
+        CotpConnection_sendDataMessage(self->cotpConnection, sessionBuffer);
+
+#if (CONFIG_MMS_THREADLESS_STACK != 1)
+    Semaphore_post(self->socketMutex);
+#endif
 
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
     Semaphore_post(self->transmitBufferMutex);

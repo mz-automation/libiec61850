@@ -28,7 +28,8 @@ controlHandlerForBinaryOutput(ControlAction action, void* parameter, MmsValue* v
     if (test)
         return CONTROL_RESULT_FAILED;
 
-    if (MmsValue_getType(value) == MMS_BOOLEAN) {
+    if (MmsValue_getType(value) == MMS_BOOLEAN)
+    {
         printf("received binary control command: ");
 
         if (MmsValue_getBoolean(value))
@@ -41,22 +42,26 @@ controlHandlerForBinaryOutput(ControlAction action, void* parameter, MmsValue* v
 
     uint64_t timeStamp = Hal_getTimeInMs();
 
-    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO1) {
+    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO1)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO1_t, timeStamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO1_stVal, value);
     }
 
-    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO2) {
+    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO2)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO2_t, timeStamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO2_stVal, value);
     }
 
-    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO3) {
+    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO3)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO3_t, timeStamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO3_stVal, value);
     }
 
-    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO4) {
+    if (parameter == IEDMODEL_GenericIO_GGIO1_SPCSO4)
+    {
         IedServer_updateUTCTimeAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO4_t, timeStamp);
         IedServer_updateAttributeValue(iedServer, IEDMODEL_GenericIO_GGIO1_SPCSO4_stVal, value);
     }
@@ -79,7 +84,8 @@ printAppTitle(ItuObjectIdentifier* oid)
 {
     int i;
 
-    for (i = 0; i < oid->arcCount; i++) {
+    for (i = 0; i < oid->arcCount; i++)
+    {
         printf("%i", oid->arc[i]);
 
         if (i != (oid->arcCount - 1))
@@ -95,7 +101,8 @@ clientAuthenticator(void* parameter, AcseAuthenticationParameter authParameter, 
     printf("  client ae-qualifier: %i\n", appRef->aeQualifier);
     printf("  auth-mechanism: %i\n", authParameter->mechanism);
 
-    if (authParameter->mechanism == ACSE_AUTH_TLS) {
+    if (authParameter->mechanism == ACSE_AUTH_TLS)
+    {
         printf("  Has certificate with size: %i\n", authParameter->value.certificate.length);
     }
 
@@ -111,7 +118,8 @@ securityEventHandler(void* parameter, TLSEventLevel eventLevel, int eventCode, c
 
     const char* tlsVersionStr = TLSConfigVersion_toString(TLSConnection_getTLSVersion(con));
 
-    printf("[SECURITY EVENT - %s] %s (%s)(t: %i, c: %i)\n", tlsVersionStr, msg, peerAddr, eventLevel, eventCode);
+    printf("[SECURITY EVENT - %s] %s (%s)(t: %i, c: %i)\n", tlsVersionStr,
+        msg ? msg : "(empty)", peerAddr ? peerAddr : "unknown", eventLevel, eventCode);
 
     free(peerAddr);
 }
@@ -128,17 +136,20 @@ main(int argc, char** argv)
 
     TLSConfiguration_setEventHandler(tlsConfig, securityEventHandler, NULL);
 
-    if (!TLSConfiguration_setOwnKeyFromFile(tlsConfig, "server_CA1_1.key", NULL)) {
+    if (!TLSConfiguration_setOwnKeyFromFile(tlsConfig, "server_CA1_1.key", NULL))
+    {
         printf("Failed to load private key!\n");
         return 0;
     }
 
-    if (!TLSConfiguration_setOwnCertificateFromFile(tlsConfig, "server_CA1_1.pem")) {
+    if (!TLSConfiguration_setOwnCertificateFromFile(tlsConfig, "server_CA1_1.pem"))
+    {
         printf("ERROR: Failed to load own certificate!\n");
         return 0;
     }
 
-    if (!TLSConfiguration_addCACertificateFromFile(tlsConfig, "root_CA1.pem")) {
+    if (!TLSConfiguration_addCACertificateFromFile(tlsConfig, "root_CA1.pem"))
+    {
         printf("ERROR: Failed to load root certificate\n");
         return 0;
     }
@@ -147,12 +158,14 @@ main(int argc, char** argv)
      * Configure two allowed clients
      */
 
-    if (!TLSConfiguration_addAllowedCertificateFromFile(tlsConfig, "client_CA1_1.pem")) {
+    if (!TLSConfiguration_addAllowedCertificateFromFile(tlsConfig, "client_CA1_1.pem"))
+    {
         printf("ERROR: Failed to load allowed client certificate\n");
         return 0;
     }
 
-    if (!TLSConfiguration_addAllowedCertificateFromFile(tlsConfig, "client_CA1_2.pem")) {
+    if (!TLSConfiguration_addAllowedCertificateFromFile(tlsConfig, "client_CA1_2.pem"))
+    {
         printf("ERROR: Failed to load allowed client certificate\n");
         return 0;
     }
@@ -183,7 +196,8 @@ main(int argc, char** argv)
     /* MMS server will be instructed to start listening to client connections. */
     IedServer_start(iedServer, -1);
 
-    if (!IedServer_isRunning(iedServer)) {
+    if (!IedServer_isRunning(iedServer))
+    {
         printf("Starting server failed! Exit.\n");
         IedServer_destroy(iedServer);
         exit(-1);
@@ -195,7 +209,8 @@ main(int argc, char** argv)
 
     float t = 0.f;
 
-    while (running) {
+    while (running)
+    {
         uint64_t timestamp = Hal_getTimeInMs();
 
         t += 0.1f;

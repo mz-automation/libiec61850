@@ -13,7 +13,8 @@ int
 Unsigned32_constraint(asn_TYPE_descriptor_t *td, const void *sptr,
 			asn_app_constraint_failed_f *ctfailcb, void *app_key) {
 	const INTEGER_t *st = (const INTEGER_t *)sptr;
-	long value;
+	const uint8_t *buf;
+	int size;
 	
 	if(!sptr) {
 		_ASN_CTFAIL(app_key, td, sptr,
@@ -22,22 +23,36 @@ Unsigned32_constraint(asn_TYPE_descriptor_t *td, const void *sptr,
 		return -1;
 	}
 	
-	if(asn_INTEGER2long(st, &value)) {
+	if(!st->buf || st->size <= 0) {
 		_ASN_CTFAIL(app_key, td, sptr,
-			"%s: value too large (%s:%d)",
+			"%s: invalid INTEGER encoding (%s:%d)",
 			td->name, __FILE__, __LINE__);
 		return -1;
 	}
-	
-	if((value >= 0 && value <= 4294967295)) {
-		/* Constraint check succeeded */
-		return 0;
-	} else {
+
+	buf = st->buf;
+	size = st->size;
+	if(buf[0] & 0x80) {
 		_ASN_CTFAIL(app_key, td, sptr,
 			"%s: constraint failed (%s:%d)",
 			td->name, __FILE__, __LINE__);
 		return -1;
 	}
+
+	/* After checking the sign, discard zero octets to measure the magnitude. */
+	while(size > 1 && *buf == 0) {
+		buf++;
+		size--;
+	}
+
+	if(size > 4) {
+		_ASN_CTFAIL(app_key, td, sptr,
+			"%s: value too large (%s:%d)",
+			td->name, __FILE__, __LINE__);
+		return -1;
+	}
+
+	return 0;
 }
 
 /*
@@ -130,4 +145,3 @@ asn_TYPE_descriptor_t asn_DEF_Unsigned32 = {
 	0, 0,	/* No members */
 	0	/* No specifics */
 };
-

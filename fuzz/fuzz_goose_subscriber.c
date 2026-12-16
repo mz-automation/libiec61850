@@ -31,4 +31,6 @@ int LLVMFuzzerTestOneInput(const char* data, size_t size)
     GooseReceiver_stop(receiver);
 
     GooseReceiver_destroy(receiver);
+
+    return 0;
 }

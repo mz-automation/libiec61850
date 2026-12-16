@@ -728,14 +728,17 @@ parseCotpMessage(CotpConnection* self)
     uint8_t len;
     uint8_t tpduType;
 
+    if (tpduLength < 2)
+        return COTP_ERROR;
+
     len = buffer[0];
 
-    if (len > tpduLength)
+    if (len >= tpduLength)
     {
-      if (DEBUG_COTP)
-          printf("COTP: parseCotpMessage: len=%d tpduLength=%d\n", len, tpduLength);
+        if (DEBUG_COTP)
+            printf("COTP: parseCotpMessage: len=%d tpduLength=%d\n", len, tpduLength);
 
-      return COTP_ERROR;
+        return COTP_ERROR;
     }
 
     tpduType = buffer[1];

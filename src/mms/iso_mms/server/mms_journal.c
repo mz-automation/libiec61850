@@ -29,7 +29,7 @@ MmsJournal
 MmsJournal_create(const char* name)
 {
     if (DEBUG_MMS_SERVER)
-        printf("MMS_SERVER: create new journal %s\n", name);
+        printf("MMS_SERVER: create new journal %s\n", name ? name : "(null)");
 
     MmsJournal self = (MmsJournal) GLOBAL_MALLOC(sizeof(struct sMmsJournal));
 

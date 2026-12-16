@@ -9,7 +9,8 @@
 
 #include <pthread.h>
 #include <semaphore.h>
-#include <unistd.h>
+#include <time.h>
+#include <errno.h>
 #include "hal_thread.h"
 #include "lib_memory.h"
 
@@ -81,14 +82,22 @@ destroyAutomaticThread(void* parameter)
 void
 Thread_start(Thread thread)
 {
-    if (thread->autodestroy == true) {
-        pthread_create(&thread->pthread, NULL, destroyAutomaticThread, thread);
-        pthread_detach(thread->pthread);
-    }
-    else
-        pthread_create(&thread->pthread, NULL, thread->function, thread->parameter);
+    pthread_t pthread;
 
     thread->state = 1;
+
+    if (thread->autodestroy == true) {
+        if (pthread_create(&pthread, NULL, destroyAutomaticThread, thread) == 0)
+            pthread_detach(pthread);
+        else
+            GLOBAL_FREEMEM(thread);
+    }
+    else {
+        if (pthread_create(&pthread, NULL, thread->function, thread->parameter) == 0)
+            thread->pthread = pthread;
+        else
+            thread->state = 0;
+    }
 }
 
 void
@@ -104,6 +113,22 @@ Thread_destroy(Thread thread)
 void
 Thread_sleep(int millies)
 {
-    usleep(millies * 1000);
-}
+    struct timespec duration;
+    struct timespec remaining;
 
+    duration.tv_sec = millies / 1000;
+    duration.tv_nsec = (millies % 1000) * 1000000;
+
+    while (nanosleep(&duration, &remaining) == -1)
+    {
+        if (errno == EINTR)
+        {
+            /* continue when interrupted by signal */
+            duration = remaining;
+        }
+        else
+        {
+            break;
+        }
+    }
+}

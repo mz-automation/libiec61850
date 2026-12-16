@@ -3,7 +3,7 @@
  *
  *  Implementation of the ClientReportControlBlock class
  *
- *  Copyright 2014-2025 Michael Zillgith
+ *  Copyright 2014-2026 Michael Zillgith
  *
  *  This file is part of libIEC61850.
  *
@@ -24,11 +24,8 @@
  */
 
 #include "iec61850_client.h"
-
 #include "stack_config.h"
-
 #include "ied_connection_private.h"
-
 #include "libiec61850_platform_includes.h"
 
 struct sClientGooseControlBlock
@@ -275,19 +272,15 @@ ClientGooseControlBlock_setDstAddress(ClientGooseControlBlock self, PhyComAddres
     if (self->dstAddress)
     {
         MmsValue* addr = MmsValue_getElement(self->dstAddress, 0);
-
         MmsValue_setOctetString(addr, value.dstAddress, 6);
 
         MmsValue* prio = MmsValue_getElement(self->dstAddress, 1);
-
         MmsValue_setUint8(prio, value.vlanPriority);
 
         MmsValue* vid = MmsValue_getElement(self->dstAddress, 2);
-
         MmsValue_setUint16(vid, value.vlanId);
 
         MmsValue* appID = MmsValue_getElement(self->dstAddress, 3);
-
         MmsValue_setUint16(appID, value.appId);
     }
 }
@@ -414,6 +407,12 @@ IedConnection_getGoCBValues(IedConnection self, IedClientError* error, const cha
 
     ClientGooseControlBlock returnGoCB = updateGoCB;
 
+    if (goCBReference == NULL)
+    {
+        *error = IED_ERROR_USER_PROVIDED_INVALID_ARGUMENT;
+        return NULL;
+    }
+
     char domainId[65];
     char itemId[130];
 
@@ -437,6 +436,14 @@ IedConnection_getGoCBValues(IedConnection self, IedClientError* error, const cha
 
     int separatorOffset = separator - itemIdStart;
 
+    size_t requiredSize = (size_t) separatorOffset + 4 + strlen(separator + 1) + 1;
+
+    if (requiredSize > sizeof(itemId))
+    {
+        *error = IED_ERROR_OBJECT_REFERENCE_INVALID;
+        return NULL;
+    }
+
     memcpy(itemId, itemIdStart, separatorOffset);
 
     itemId[separatorOffset] = '$';
@@ -455,7 +462,6 @@ IedConnection_getGoCBValues(IedConnection self, IedClientError* error, const cha
     if (mmsError != MMS_ERROR_NONE)
     {
         *error = iedConnection_mapMmsErrorToIedError(mmsError);
-
         return NULL;
     }
 
@@ -565,6 +571,12 @@ IedConnection_getGoCBValuesAsync(IedConnection self, IedClientError* error, cons
 {
     *error = IED_ERROR_OK;
 
+    if (goCBReference == NULL)
+    {
+        *error = IED_ERROR_USER_PROVIDED_INVALID_ARGUMENT;
+        return 0;
+    }
+
     char domainId[65];
     char itemId[130];
 
@@ -587,6 +599,14 @@ IedConnection_getGoCBValuesAsync(IedConnection self, IedClientError* error, cons
     }
 
     int separatorOffset = separator - itemIdStart;
+
+    size_t requiredSize = (size_t) separatorOffset + 4 + strlen(separator + 1) + 1;
+
+    if (requiredSize > sizeof(itemId))
+    {
+        *error = IED_ERROR_OBJECT_REFERENCE_INVALID;
+        return 0;
+    }
 
     memcpy(itemId, itemIdStart, separatorOffset);
 
@@ -659,6 +679,14 @@ IedConnection_setGoCBValues(IedConnection self, IedClientError* error, ClientGoo
 
     int separatorOffset = separator - itemIdStart;
 
+    size_t requiredSize = (size_t) separatorOffset + 4 + strlen(separator + 1) + 1;
+
+    if (requiredSize > sizeof(itemId))
+    {
+        *error = IED_ERROR_OBJECT_REFERENCE_INVALID;
+        return;
+    }
+
     memcpy(itemId, itemIdStart, separatorOffset);
 
     itemId[separatorOffset] = '$';
@@ -670,7 +698,8 @@ IedConnection_setGoCBValues(IedConnection self, IedClientError* error, ClientGoo
     StringUtils_appendString(itemId, 130, separator + 1);
 
     if (DEBUG_IED_CLIENT)
-        printf("DEBUG_IED_CLIENT: setGoCBValues for %s\n", goCB->objectReference);
+        printf("DEBUG_IED_CLIENT: setGoCBValues for %s\n",
+            goCB->objectReference ? goCB->objectReference : "(null)");
 
     int itemIdLen = strlen(itemId);
 
@@ -978,6 +1007,12 @@ IedConnection_setGoCBValuesAsync(IedConnection self, IedClientError* error, Clie
 {
     *error = IED_ERROR_OK;
 
+    if (goCB->objectReference == NULL)
+    {
+        *error = IED_ERROR_OBJECT_REFERENCE_INVALID;
+        return 0;
+    }
+
     uint32_t invokeId = 0;
 
     char domainId[65];
@@ -1000,6 +1035,14 @@ IedConnection_setGoCBValuesAsync(IedConnection self, IedClientError* error, Clie
     }
 
     int separatorOffset = separator - itemIdStart;
+
+    size_t requiredSize = (size_t) separatorOffset + 4 + strlen(separator + 1) + 1;
+
+    if (requiredSize > sizeof(itemId))
+    {
+        *error = IED_ERROR_OBJECT_REFERENCE_INVALID;
+        return 0;
+    }
 
     memcpy(itemId, itemIdStart, separatorOffset);
 

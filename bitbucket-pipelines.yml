@@ -114,15 +114,382 @@ definitions:
             compile_example examples/server_example_write_handler server_example_write_handler.c || failed=1
             [ $failed -eq 0 ] && echo "All examples compiled successfully!" || exit 1
 
+    - step: &external-native-tests
+        name: Run libiec61850-tests/v1.6
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git python3
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/run-native-tests.sh
+          - python3 libiec61850-tests/scripts/test_unity_to_junit.py
+          - |
+            set +e
+            TEST_PROFILE=native TEST_CONFIGURATION=native LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/native" \
+              --report-id "libiec61850-tests-native" \
+              --title "Native tests" \
+              --configuration "Native, no TLS or SQLite" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/**
+
+    - step: &external-mbedtls-228-tests
+        name: Run libiec61850-tests/v1.6 with mbedTLS 2.28
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates bzip2
+          - git clone --branch LIB61850-667-openssl-tests-integration --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
+          - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" mbedtls-2.28
+          - |
+            set +e
+            TEST_PROFILE=tls TEST_CONFIGURATION=mbedtls-2.28 BUILD_DIR="$BITBUCKET_CLONE_DIR/build-mbedtls-2.28" RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/mbedtls-2.28" LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            dependency_version=$(sed -n 's/^#define MBEDTLS_VERSION_STRING_FULL[[:space:]]*"\(.*\)"/\1/p' "$BITBUCKET_CLONE_DIR/third_party/mbedtls/mbedtls-2.28/include/mbedtls/version.h" | head -n 1)
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/mbedtls-2.28" \
+              --report-id "libiec61850-tests-mbedtls-228" \
+              --title "TLS tests (mbedTLS 2.28)" \
+              --configuration "TLS-specific test suites" \
+              --dependency "$dependency_version" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/**
+
+    - step: &external-mbedtls-36-tests
+        name: Run libiec61850-tests/v1.6 with mbedTLS 3.6
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates bzip2
+          - git clone --branch LIB61850-667-openssl-tests-integration --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
+          - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" mbedtls-3.6
+          - |
+            set +e
+            TEST_PROFILE=tls TEST_CONFIGURATION=mbedtls-3.6 BUILD_DIR="$BITBUCKET_CLONE_DIR/build-mbedtls-3.6" RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/mbedtls-3.6" LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            dependency_version=$(sed -n 's/^#define MBEDTLS_VERSION_STRING_FULL[[:space:]]*"\(.*\)"/\1/p' "$BITBUCKET_CLONE_DIR/third_party/mbedtls/mbedtls-3.6.0/include/mbedtls/version.h" | head -n 1)
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/mbedtls-3.6" \
+              --report-id "libiec61850-tests-mbedtls-36" \
+              --title "TLS tests (mbedTLS 3.6)" \
+              --configuration "TLS-specific test suites" \
+              --dependency "$dependency_version" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/**
+
+    - step: &external-openssl-357-tests
+        name: Run native, TLS and SQLite tests with OpenSSL 3.5.7
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates perl
+          - git clone --branch LIB61850-667-openssl-tests-integration --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
+          - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" openssl-3.5.7
+          - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" sqlite
+          - |
+            set +e
+            WITH_OPENSSL=ON TEST_PROFILE=all TEST_CONFIGURATION=openssl-3.5.7 BUILD_DIR="$BITBUCKET_CLONE_DIR/build-openssl-3.5.7" RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/openssl-3.5.7" LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            dependency_version=$("$BITBUCKET_CLONE_DIR/dependencies/OpenSSL-3.5.7-LTS/bin/openssl" version)
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/openssl-3.5.7" \
+              --report-id "libiec61850-tests-openssl-357" \
+              --title "Native, TLS and SQLite tests (OpenSSL 3.5.7)" \
+              --configuration "Native, TLS and SQLite test suites" \
+              --dependency "$dependency_version" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/**
+
+    - step: &external-sqlite-tests
+        name: Run libiec61850-tests/v1.6 with SQLite
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git curl python3 ca-certificates
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/prepare-test-dependency.sh libiec61850-tests/scripts/run-native-tests.sh
+          - libiec61850-tests/scripts/prepare-test-dependency.sh "$BITBUCKET_CLONE_DIR" sqlite
+          - |
+            set +e
+            TEST_PROFILE=sqlite TEST_CONFIGURATION=sqlite BUILD_DIR="$BITBUCKET_CLONE_DIR/build-sqlite" RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/sqlite" LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            dependency_version=$(sed -n 's/^#define SQLITE_VERSION[[:space:]]*"\(.*\)"/\1/p' "$BITBUCKET_CLONE_DIR/third_party/sqlite/sqlite3.h" | head -n 1)
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/sqlite" \
+              --report-id "libiec61850-tests-sqlite" \
+              --title "Log service tests (SQLite)" \
+              --configuration "SQLite log-service test suites" \
+              --dependency "SQLite $dependency_version" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/**
+
+    - step: &threading-multi-tests
+        name: Native tests (multi-threaded server)
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git python3
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/run-native-tests.sh
+          - |
+            set +e
+            TEST_PROFILE=threading-multi \
+              TEST_CONFIGURATION=multi-threaded \
+              CONFIG_MMS_SINGLE_THREADED=OFF \
+              CONFIG_MMS_THREADLESS_STACK=OFF \
+              BUILD_DIR="$BITBUCKET_CLONE_DIR/build-threading-multi" \
+              RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-multi" \
+              LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" \
+              libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-multi" \
+              --report-id "libiec61850-tests-threading-multi" \
+              --title "Native tests (multi-threaded server)" \
+              --configuration "CONFIG_MMS_SINGLE_THREADED=OFF, CONFIG_MMS_THREADLESS_STACK=OFF" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/threading-multi/**
+
+    - step: &threading-threadless-tests
+        name: Native tests (optimized threadless stack)
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git python3
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/run-native-tests.sh
+          - |
+            set +e
+            TEST_PROFILE=threading-threadless \
+              TEST_CONFIGURATION=threadless-stack \
+              CONFIG_MMS_SINGLE_THREADED=ON \
+              CONFIG_MMS_THREADLESS_STACK=ON \
+              BUILD_DIR="$BITBUCKET_CLONE_DIR/build-threading-threadless" \
+              RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-threadless" \
+              LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" \
+              libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/threading-threadless" \
+              --report-id "libiec61850-tests-threading-threadless" \
+              --title "Native tests (optimized threadless stack)" \
+              --configuration "CONFIG_MMS_SINGLE_THREADED=ON, CONFIG_MMS_THREADLESS_STACK=ON" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/threading-threadless/**
+
+    - step: &native-coverage
+        name: Generate native C coverage report
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git lcov python3
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/run-native-tests.sh
+          - python3 libiec61850-tests/scripts/test_publish_test_insights.py
+          - mkdir -p coverage/html
+          - |
+            set +e
+            TEST_PROFILE=native \
+              TEST_CONFIGURATION=coverage \
+              BUILD_DIR="$BITBUCKET_CLONE_DIR/build-coverage" \
+              RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/coverage" \
+              LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" \
+              CFLAGS="--coverage -fprofile-update=atomic -O0 -g" \
+              CXXFLAGS="--coverage -fprofile-update=atomic -O0 -g" \
+              LDFLAGS="--coverage" \
+              libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            set -e
+
+            coverage_status=0
+            lcov --capture \
+              --directory build-coverage \
+              --output-file coverage/raw.info \
+              --rc branch_coverage=1 || coverage_status=$?
+
+            if [ "$coverage_status" -eq 0 ]; then
+              lcov --extract coverage/raw.info \
+                "$BITBUCKET_CLONE_DIR/src/*" \
+                "$BITBUCKET_CLONE_DIR/hal/*" \
+                --output-file coverage/libiec61850.info \
+                --rc branch_coverage=1 || coverage_status=$?
+            fi
+
+            if [ "$coverage_status" -eq 0 ]; then
+              genhtml coverage/libiec61850.info \
+                --output-directory coverage/html \
+                --branch-coverage \
+                --title "libiec61850 native test coverage" || coverage_status=$?
+            fi
+
+            insights_status=0
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/coverage" \
+              --report-id "libiec61850-tests-coverage" \
+              --title "Native tests (coverage build)" \
+              --configuration "Native GCC coverage instrumentation" \
+              --coverage-info "$BITBUCKET_CLONE_DIR/coverage/libiec61850.info" \
+              --report-type COVERAGE \
+              --test-exit-code "$test_status" || insights_status=$?
+
+            if [ "$test_status" -ne 0 ]; then
+              echo "Native tests failed with exit code $test_status"
+              exit "$test_status"
+            fi
+
+            if [ "$coverage_status" -ne 0 ]; then
+              echo "Coverage report generation failed with exit code $coverage_status"
+              exit "$coverage_status"
+            fi
+
+            exit "$insights_status"
+        artifacts:
+          - coverage/html/**
+          - libiec61850-tests/test-results/coverage/**
+
+    - step: &native-asan
+        name: Run native tests with AddressSanitizer
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential git python3
+          - git clone --branch v1.6 --single-branch git@ssh.bitbucket.org:mz-automation/libiec61850-tests.git libiec61850-tests
+          - chmod +x libiec61850-tests/scripts/run-native-tests.sh
+          - |
+            set +e
+            TEST_PROFILE=native \
+              TEST_CONFIGURATION=asan \
+              BUILD_DIR="$BITBUCKET_CLONE_DIR/build-asan" \
+              RESULTS_DIR="$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/asan" \
+              LIBIEC61850_SOURCE_DIR="$BITBUCKET_CLONE_DIR" \
+              CFLAGS="-fsanitize=address -fno-omit-frame-pointer -O1 -g" \
+              CXXFLAGS="-fsanitize=address -fno-omit-frame-pointer -O1 -g" \
+              LDFLAGS="-fsanitize=address" \
+              ASAN_OPTIONS="detect_leaks=1:halt_on_error=1:abort_on_error=1" \
+              LSAN_OPTIONS="exitcode=23" \
+              libiec61850-tests/scripts/run-native-tests.sh
+            test_status=$?
+            python3 libiec61850-tests/scripts/publish_test_insights.py \
+              --results-dir "$BITBUCKET_CLONE_DIR/libiec61850-tests/test-results/asan" \
+              --report-id "libiec61850-tests-asan" \
+              --title "Native tests (AddressSanitizer)" \
+              --configuration "GCC AddressSanitizer and LeakSanitizer" \
+              --test-exit-code "$test_status"
+            insights_status=$?
+            set -e
+            [ "$test_status" -eq 0 ] || exit "$test_status"
+            exit "$insights_status"
+        artifacts:
+          - libiec61850-tests/test-results/asan/**
+
+    - step: &dotnet-wrapper-tests
+        name: Run .NET wrapper tests
+        image: mcr.microsoft.com/dotnet/sdk:8.0
+        script:
+          - apt-get update -qq
+          - apt-get install -y --no-install-recommends cmake build-essential
+          - cmake -S . -B build-dotnet -DBUILD_EXAMPLES=OFF
+          - cmake --build build-dotnet --parallel $(nproc)
+          - export LD_LIBRARY_PATH="$BITBUCKET_CLONE_DIR/build-dotnet/src:${LD_LIBRARY_PATH:-}"
+          - cd dotnet/tests
+          - dotnet test tests.csproj --configuration Release --logger "console;verbosity=normal" --logger "trx;LogFileName=dotnet-wrapper-tests.trx"
+        artifacts:
+          - dotnet/tests/TestResults/**
+
 pipelines:                 # More info here: https://confluence.atlassian.com/bitbucket/configure-bitbucket-pipelines-yml-792298910.html
   branches:
     master:
       - step: *build-test-sonarcloud
+    v1.6_develop:
+      - parallel:
+          - step: *build-test-sonarcloud
+          - step: *threading-multi-tests
+          - step: *threading-threadless-tests
+          - step: *external-mbedtls-228-tests
+          - step: *external-mbedtls-36-tests
+          - step: *external-openssl-357-tests
+          - step: *external-sqlite-tests
+          - step: *native-coverage
+          - step: *native-asan
+          - step: *dotnet-wrapper-tests
+    LIB61850-687-openssl-integration:
+      - parallel:
+          - step: *build-test-sonarcloud
+          - step: *threading-multi-tests
+          - step: *threading-threadless-tests
+          - step: *external-mbedtls-228-tests
+          - step: *external-mbedtls-36-tests
+          - step: *external-openssl-357-tests
+          - step: *external-sqlite-tests
+          - step: *native-coverage
+          - step: *native-asan
+          - step: *dotnet-wrapper-tests
   pull-requests:
     '**':
-      - step: *build-test-sonarcloud
+      - parallel:
+          - step: *build-test-sonarcloud
+          - step: *threading-multi-tests
+          - step: *threading-threadless-tests
+          - step: *external-mbedtls-228-tests
+          - step: *external-mbedtls-36-tests
+          - step: *external-openssl-357-tests
+          - step: *external-sqlite-tests
+          - step: *native-coverage
+          - step: *native-asan
+          - step: *dotnet-wrapper-tests
   custom:
+    threading-multi:
+      - step: *threading-multi-tests
+    threading-threadless:
+      - step: *threading-threadless-tests
     compare-model-generators:
       - step: *java-model-gen
       - step: *dotnet-model-gen-compare
       - step: *compile-check
+    external-native-tests:
+      - step: *external-native-tests
+    external-mbedtls-2.28-tests:
+      - step: *external-mbedtls-228-tests
+    external-mbedtls-3.6-tests:
+      - step: *external-mbedtls-36-tests
+    external-openssl-3.5.7-tests:
+      - step: *external-openssl-357-tests
+    external-sqlite-tests:
+      - step: *external-sqlite-tests
+    native-coverage:
+      - step: *native-coverage
+    native-asan:
+      - step: *native-asan
+    dotnet-wrapper-tests:
+      - step: *dotnet-wrapper-tests

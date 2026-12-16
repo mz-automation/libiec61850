@@ -1,3 +1,81 @@
+Changes to version 1.6.3
+------------------------
+
+New features and improvements:
+
+- TLS: Added OpenSSL 3.5.7 as an optional backend for MMS client and server connections (LIB61850-661).
+- ISO server: Increased the default socket wait timeout from 1 ms to 10 ms to reduce CPU usage. This can increase report delivery latency (07222300).
+
+Bug and vulnerability fixes:
+
+- TLS: Corrected pinned certificate verification to preserve other certificate validation failures (LIB61850-615).
+- TLS: Added an initial handshake timeout and prevented stalled mbedTLS handshakes from keeping a worker busy indefinitely (LIB61850-671).
+- TLS: Fixed a use-after-free when closing a TLS connection in single-threaded server mode (LIB61850-659).
+- ISO/MMS server: Require a successful association before processing MMS requests (LIB61850-638).
+- ISO/MMS server: Reject invalid ACSE association message types (LIB61850-693).
+- COTP: Corrected transport protocol data unit length validation (92f811e3).
+- ISO presentation: Fixed out-of-bounds reads when parsing abstract syntax names and other presentation fields (LIB61850-684).
+
+- MMS server: Fixed file upload task races and matched ObtainFile responses to the correct connection (LIB61850-599, LIB61850-629, LIB61850-679).
+- MMS server: Fixed a use-after-free when a connection closes during a file upload (LIB61850-634).
+- MMS server: Fixed disclosure of uninitialized memory when a file-open response omits the file read state machine ID (LIB61850-686).
+- MMS server: Fixed an out-of-bounds write in FileDirectory responses (LIB61850-656).
+- MMS server: Fixed a send buffer overflow during service error handling (LIB61850-652).
+- MMS server: Fixed a data model locking imbalance during writes (LIB61850-626).
+- MMS server: Corrected write authorization checks for array range access (LIB61850-649).
+- MMS server: Fixed invalid array component access handling that could cause a crash (LIB61850-660, LIB61850-681).
+- MMS server: Fixed an out-of-bounds read in ReadJournal request handling (LIB61850-691).
+
+- MMS client: Require a matching pending ObtainFile request before serving a local file to the connected server (LIB61850-688).
+- MMS client: Reject associations that negotiate a PDU size below the configured minimum (LIB61850-653).
+- MMS client: Corrected bounds checks and error handling across service response parsers (LIB61850-633, LIB61850-644).
+- MMS client: Corrected handling of unsupported entry scopes in dataset directory responses (LIB61850-689).
+- MMS client: Corrected handling of alternate access in dataset directory responses (LIB61850-692).
+- MMS client: Reject invalid type specifications returned by a server (LIB61850-690).
+- MMS client: Reject unsupported floating-point widths (LIB61850-700).
+- MMS client: Fixed races in the connection lifecycle (LIB61850-585, LIB61850-600).
+- MMS client: Fixed a race in the asynchronous connection state transition (LIB61850-702).
+- MMS client: Release the previous TCP socket before reconnecting (LIB61850-646).
+- MMS client: Fixed a memory leak when processing unconfirmed messages (eafd3e68).
+
+- IED server: Reject deletion of an association-specific dataset while a report control block is using it (LIB61850-657).
+- IED server: Fixed dataset deletion checks for report control blocks in models with functional logical device naming (LIB61850-674).
+- IED server: Fixed a use-after-free when an association-specific dataset is released while a report control block still references it (LIB61850-695).
+- IED server: Fixed a potential crash when writing an entire report control block (LIB61850-694).
+- IED server: Fixed a race between model updates and integrity or general interrogation report generation (LIB61850-697).
+- IED server: Fixed races during connection shutdown and report deactivation (LIB61850-701).
+- IED server: Fixed a deadlock when aborting a connection in multithreaded mode (LIB61850-608).
+- IED server: Fixed a potential deadlock when starting a log entry fails (LIB61850-658).
+- IED server: Corrected ownership and cleanup of dynamic datasets used by log controls (LIB61850-654).
+- IED server: Fixed a memory leak when destroying models with dynamically allocated Sampled Values control blocks (LIB61850-641).
+- IED client: Fixed a race during control object destruction (LIB61850-687).
+- IED client: Reject unsupported array types in control value specifications (LIB61850-699).
+- IED client: Improved allocation failure handling when installing report handlers (a2c68429).
+- Model configuration: Improved validation and cleanup when parsing malformed model files (LIB61850-613, LIB61850-655).
+- Library and examples: Fixed unsafe handling of null strings in diagnostic output and comparisons (LIB61850-698).
+
+- GOOSE client: Fixed a buffer overflow when handling overlong GOOSE control block references (LIB61850-611).
+- GOOSE subscriber: Fixed an out-of-bounds read in payload parsing (LIB61850-440).
+- Sampled Values subscriber: Fixed a potential integer overflow when converting reference timestamps (LIB61850-601).
+- .NET Sampled Values: Fixed native object lifetime handling when disposing receivers and subscribers (LIB61850-614).
+- R-Session: Fixed signature verification in protocol version 1 so that key lookup cannot override the configured signature algorithm (LIB61850-680).
+- R-Session: Prevent changes to the configured buffer size after session buffers have been allocated (2d56242f).
+- R-Session: Fixed a key removal race during cryptographic processing and added key length validation. Key storage now supports up to eight keys per session, with up to 64 bytes per key (LIB61850-696).
+- R-Session: Corrected ASDU and HMAC-SHA256 length handling, and reject configurations that combine AES-GCM with a separate signature (LIB61850-696).
+- R-Session: Fixed allocation failure handling in session creation and configuration (LIB61850-696).
+
+- ASN.1: Corrected ownership of caller-provided GeneralizedTime values during DER encoding (LIB61850-609).
+- ASN.1: Corrected bounds checks when resolving a CHOICE discriminator (LIB61850-610).
+- ASN.1: Fixed signed integer overflow when decoding BER length fields (LIB61850-682).
+- ASN.1: Fixed Unsigned32 validation rejecting valid values above INT32_MAX on platforms with a 32-bit long (LIB61850-673, #622).
+- BER: Corrected length encoding for elements of length 65535 and for large bit strings (LIB61850-602, d75cdd04).
+- BER: Fixed decoding of five-byte positive unsigned integers (LIB61850-672).
+- BER: Fixed undefined behavior in signed integer conversion (LIB61850-606).
+- MMS values: Fixed undefined behavior when converting BinaryTime values to UTC milliseconds (LIB61850-605).
+- HAL: Fixed automatic thread startup races on Linux, BSD, and macOS (LIB61850-612).
+- HAL: Corrected the initial semaphore count on Windows (LIB61850-670).
+- HAL: Corrected the Unix/Linux monotonic nanosecond clock (f80d0dc4).
+
 Changes to version 1.6.2
 ------------------------
 
@@ -1002,5 +1080,4 @@ Changes to version 0.1.1
 -------------------------
 - a template project and makefile to simplify getting started with the library.
 - New implementation of the model generator tool that now contains its own SCL file parser.
-
 

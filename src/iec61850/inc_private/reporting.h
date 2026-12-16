@@ -124,7 +124,7 @@ LIB61850_INTERNAL void
 ReportControl_destroy(ReportControl* self);
 
 LIB61850_INTERNAL void
-ReportControl_valueUpdated(ReportControl* self, int dataSetEntryIndex, int flag, bool modelLocked);
+ReportControl_valueUpdated(ReportControl* self, MmsValue* value, int flag, bool modelLocked);
 
 LIB61850_INTERNAL MmsValue*
 ReportControl_getRCBValue(ReportControl* rc, const char* elementName);

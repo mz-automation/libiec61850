@@ -1,7 +1,7 @@
 /*
  *  mms_client_initiate.c
  *
- *  Copyright 2013-2020 Michael Zillgith
+ *  Copyright 2013-2026 Michael Zillgith
  *
  *  This file is part of libIEC61850.
  *
@@ -33,6 +33,8 @@
 
 #include "ber_encoder.h"
 
+#define MMS_MIN_MAX_PDU_SIZE 128
+
 /* servicesSupported = {GetNameList} - required by initiate request, other services are required by some servers to work properly */
 static uint8_t servicesSupported[] = { 0xee, 0x1c, 0x00, 0x00, 0x04, 0x08, 0x00, 0x00, 0x79, 0xef, 0x18 };
 
@@ -41,6 +43,7 @@ mmsClient_createInitiateRequest(MmsConnection self, ByteBuffer* message)
 {
     int dataStructureNestingLevel = DEFAULT_DATA_STRUCTURE_NESTING_LEVEL;
 
+    /* calculate message size */
     uint32_t localDetailSize =
             BerEncoder_UInt32determineEncodedSize(self->parameters.maxPduSize);
 
@@ -60,6 +63,12 @@ mmsClient_createInitiateRequest(MmsConnection self, ByteBuffer* message)
                              2 + proposedMaxServerOutstandingCalledSize +
                              2 + dataStructureNestingLevelSize +
                              2 + initRequestDetailSize;
+
+    if (initiateRequestPduSize > message->maxSize)
+    {
+        message->size = 0;
+        return;
+    }
 
     /* encode message (InitiateRequestPdu) */
 
@@ -110,7 +119,8 @@ mmsClient_createConcludeRequest(MmsConnection self, ByteBuffer* message)
 {
     (void)self;
 
-    if (message->maxSize > 1) {
+    if (message->maxSize > 1)
+    {
         message->buffer[0] = 0x8b;
         message->buffer[1] = 0;
         message->size = 2;
@@ -123,7 +133,8 @@ mmsClient_createConcludeRequest(MmsConnection self, ByteBuffer* message)
 static bool
 parseInitResponseDetail(MmsConnection self, uint8_t* buffer, int bufPos, int maxBufPos)
 {
-    while (bufPos < maxBufPos) {
+    while (bufPos < maxBufPos)
+    {
         uint8_t tag = buffer[bufPos++];
         int length;
 
@@ -132,8 +143,8 @@ parseInitResponseDetail(MmsConnection self, uint8_t* buffer, int bufPos, int max
         if (bufPos < 0)
             return false;
 
-        switch (tag) {
-
+        switch (tag)
+        {
         case 0x80: /* negotiated protocol version */
             break;
 
@@ -144,8 +155,16 @@ parseInitResponseDetail(MmsConnection self, uint8_t* buffer, int bufPos, int max
             {
                 int i;
 
+                if (length < 12)
+                {
+                    if (DEBUG_MMS_CLIENT)
+                        printf("MMS_CLIENT: invalid size of services-supported-called\n");
+
+                    return false;
+                }
+
                 for (i = 0; i < 11; i++)
-                     self->parameters.servicesSupported[i] = buffer[bufPos + i + 1]; /* add 1 to skip padding */
+                    self->parameters.servicesSupported[i] = buffer[bufPos + i + 1]; /* add 1 to skip padding */
             }
             break;
 
@@ -181,7 +200,8 @@ mmsClient_parseInitiateResponse(MmsConnection self, ByteBuffer* response)
     if (bufPos < 0)
         return false;
 
-    while (bufPos < maxBufPos) {
+    while (bufPos < maxBufPos)
+    {
         uint8_t tag = buffer[bufPos++];
 
         bufPos = BerDecoder_decodeLength(buffer, &length, bufPos, maxBufPos);
@@ -192,6 +212,24 @@ mmsClient_parseInitiateResponse(MmsConnection self, ByteBuffer* response)
         switch (tag) {
         case 0x80: /* local-detail-calling */
             self->parameters.maxPduSize = BerDecoder_decodeUint32(buffer, length, bufPos);
+
+            if (self->parameters.maxPduSize < MMS_MIN_MAX_PDU_SIZE)
+            {
+                if (DEBUG_MMS_CLIENT)
+                    printf("MMS_CLIENT: proposed max PDU size too small, close connection\n");
+
+                return false;
+            }
+
+#ifdef CONFIG_MMS_MINIMUM_PDU_SIZE
+            if (self->parameters.maxPduSize < CONFIG_MMS_MINIMUM_PDU_SIZE)
+            {
+                if (DEBUG_MMS_CLIENT)
+                    printf("MMS_CLIENT: proposed max PDU size too small, close connection\n");
+
+                return false;
+            }
+#endif
 
             if (self->parameters.maxPduSize > CONFIG_MMS_MAXIMUM_PDU_SIZE)
                 self->parameters.maxPduSize = CONFIG_MMS_MAXIMUM_PDU_SIZE;
@@ -233,7 +271,6 @@ mmsClient_parseInitiateResponse(MmsConnection self, ByteBuffer* response)
 
         bufPos += length;
     }
-
 
     return true;
 }

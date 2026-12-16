@@ -1,7 +1,7 @@
 /*
  *  mms_access_result.c
  *
- *  Copyright 2013-2021 Michael Zillgith
+ *  Copyright 2013-2026 Michael Zillgith
  *
  *  This file is part of libIEC61850.
  *
@@ -37,17 +37,20 @@ encodeArrayAccessResult(MmsValue* value, uint8_t* buffer, int bufPos, bool encod
 
     int arraySize = MmsValue_getArraySize(value);
 
-    for (i = 0; i < arraySize; i++) {
+    for (i = 0; i < arraySize; i++)
+    {
         MmsValue* element = MmsValue_getElement(value, i);
 
         elementsSize += MmsValue_encodeMmsData(element, NULL, 0, false);
     }
 
-    if (encode) {
+    if (encode)
+    {
         buffer[bufPos++] = 0xa1; /* tag for array */
         bufPos = BerEncoder_encodeLength(elementsSize, buffer, bufPos);
 
-        for (i = 0; i < arraySize; i++) {
+        for (i = 0; i < arraySize; i++)
+        {
             MmsValue* element = MmsValue_getElement(value, i);
 
             bufPos = MmsValue_encodeMmsData(element, buffer, bufPos, true);
@@ -55,7 +58,8 @@ encodeArrayAccessResult(MmsValue* value, uint8_t* buffer, int bufPos, bool encod
 
         size = bufPos;
     }
-    else {
+    else
+    {
         size = 1 + elementsSize + BerEncoder_determineLengthSize(elementsSize);
     }
 
@@ -76,7 +80,8 @@ encodeStructuredAccessResult(MmsValue* value, uint8_t* buffer, int bufPos, bool 
     for (i = 0; i < componentCount; i++)
         componentsSize += MmsValue_encodeMmsData(components[i], NULL, 0, false);
 
-    if (encode) {
+    if (encode)
+    {
         buffer[bufPos++] = 0xa2; /* tag for structure */
         bufPos = BerEncoder_encodeLength(componentsSize, buffer, bufPos);
 
@@ -91,7 +96,6 @@ encodeStructuredAccessResult(MmsValue* value, uint8_t* buffer, int bufPos, bool 
     return size;
 }
 
-
 /*
  * Returns the number of elements in an MMS Data element
  * or -1 in case of an parsing error.
@@ -102,48 +106,50 @@ getNumberOfElements(uint8_t* buffer, int bufPos, int elementLength)
     int elementIndex = 0;
     int elementEndBufPos = bufPos + elementLength;
 
-    while (bufPos < elementEndBufPos) {
-         uint8_t tag = buffer[bufPos++];
+    while (bufPos < elementEndBufPos)
+    {
+        uint8_t tag = buffer[bufPos++];
 
-         bufPos = BerDecoder_decodeLength(buffer, &elementLength, bufPos, elementEndBufPos);
+        bufPos = BerDecoder_decodeLength(buffer, &elementLength, bufPos, elementEndBufPos);
 
-         if (bufPos < 0)
-             goto exit_with_error;
+        if (bufPos < 0)
+            goto exit_with_error;
 
-         switch (tag) {
-         case 0x80: /* reserved for access result */
-             break;
-         case 0xa1: /* array */
-             break;
-         case 0xa2: /* structure */
-             break;
-         case 0x83: /* boolean */
-             break;
-         case 0x84: /* BIT STRING */
-             break;
-         case 0x85: /* integer */
-             break;
-         case 0x86: /* unsigned integer */
-             break;
-         case 0x87: /* Float */
-             break;
-         case 0x89: /* octet string */
-             break;
-         case 0x8a: /* visible string */
-             break;
-         case 0x8c: /* binary time */
-             break;
-         case 0x91: /* Utctime */
-             break;
-         case 0x00: /* indefinite length end tag -> ignore */
-             break;
-         default:
-             goto exit_with_error;
-         }
+        switch (tag)
+        {
+        case 0x80: /* reserved for access result */
+            break;
+        case 0xa1: /* array */
+            break;
+        case 0xa2: /* structure */
+            break;
+        case 0x83: /* boolean */
+            break;
+        case 0x84: /* BIT STRING */
+            break;
+        case 0x85: /* integer */
+            break;
+        case 0x86: /* unsigned integer */
+            break;
+        case 0x87: /* Float */
+            break;
+        case 0x89: /* octet string */
+            break;
+        case 0x8a: /* visible string */
+            break;
+        case 0x8c: /* binary time */
+            break;
+        case 0x91: /* Utctime */
+            break;
+        case 0x00: /* indefinite length end tag -> ignore */
+            break;
+        default:
+            goto exit_with_error;
+        }
 
-         bufPos += elementLength;
+        bufPos += elementLength;
 
-         elementIndex++;
+        elementIndex++;
     }
 
     return elementIndex;
@@ -183,7 +189,8 @@ MmsValue_decodeMmsDataRecursive(uint8_t* buffer, int bufPos, int bufferLength, i
             goto exit_with_error;
     }
 
-    switch (tag) {
+    switch (tag)
+    {
 
     case 0xa1: /* MMS_ARRAY */
     case 0xa2: /* MMS_STRUCTURE */
@@ -211,7 +218,8 @@ MmsValue_decodeMmsDataRecursive(uint8_t* buffer, int bufPos, int bufferLength, i
 
             int elementBufLength = newBufPos - bufPos + elementLength;
 
-            MmsValue* elementValue = MmsValue_decodeMmsDataRecursive(buffer, bufPos, bufPos + elementBufLength, NULL, depth, maxDepth);
+            MmsValue* elementValue =
+                MmsValue_decodeMmsDataRecursive(buffer, bufPos, bufPos + elementBufLength, NULL, depth, maxDepth);
 
             if (elementValue == NULL)
                 goto exit_with_error;
@@ -225,10 +233,10 @@ MmsValue_decodeMmsDataRecursive(uint8_t* buffer, int bufPos, int bufferLength, i
             goto exit_with_error;
     }
 
-        break;
+    break;
 
     case 0x80: /* MMS_DATA_ACCESS_ERROR */
-        value = MmsValue_newDataAccessError((MmsDataAccessError) BerDecoder_decodeUint32(buffer, dataLength, bufPos));
+        value = MmsValue_newDataAccessError((MmsDataAccessError)BerDecoder_decodeUint32(buffer, dataLength, bufPos));
         bufPos += dataLength;
         break;
 
@@ -249,7 +257,7 @@ MmsValue_decodeMmsDataRecursive(uint8_t* buffer, int bufPos, int bufferLength, i
         memcpy(value->value.bitString.buf, buffer + bufPos + 1, dataLength - 1);
         bufPos += dataLength;
     }
-        break;
+    break;
 
     case 0x85: /* MMS_INTEGER */
         if (dataLength > 8)
@@ -466,8 +474,8 @@ MmsVariableSpecification_getMaxEncodedSize(MmsVariableSpecification* self)
         size = getMaxStructSize(self);
         break;
     case MMS_ARRAY:
-        elementSize = MmsVariableSpecification_getMaxEncodedSize(self->typeSpec.array.elementTypeSpec)
-            * self->typeSpec.array.elementCount;
+        elementSize = MmsVariableSpecification_getMaxEncodedSize(self->typeSpec.array.elementTypeSpec) *
+                      self->typeSpec.array.elementCount;
         size = 1 + elementSize + BerEncoder_determineLengthSize(elementSize);
         break;
     case MMS_BOOLEAN:
@@ -522,7 +530,8 @@ MmsValue_encodeMmsData(MmsValue* self, uint8_t* buffer, int bufPos, bool encode)
 {
     int size = 0;
 
-    switch (self->type) {
+    switch (self->type)
+    {
     case MMS_BOOLEAN:
         if (encode)
             bufPos = BerEncoder_encodeBoolean(0x83, self->value.boolean, buffer, bufPos);
@@ -546,14 +555,15 @@ MmsValue_encodeMmsData(MmsValue* self, uint8_t* buffer, int bufPos, bool encode)
         break;
 
     case MMS_DATA_ACCESS_ERROR:
-        if (encode) {
-            int length = BerEncoder_UInt32determineEncodedSize((uint32_t) self->value.dataAccessError);
+        if (encode)
+        {
+            int length = BerEncoder_UInt32determineEncodedSize((uint32_t)self->value.dataAccessError);
 
             bufPos = BerEncoder_encodeTL(0x80, length, buffer, bufPos);
-            bufPos = BerEncoder_encodeUInt32((uint32_t) self->value.dataAccessError, buffer, bufPos);
+            bufPos = BerEncoder_encodeUInt32((uint32_t)self->value.dataAccessError, buffer, bufPos);
         }
         else
-            size = 2 + BerEncoder_UInt32determineEncodedSize((uint32_t) self->value.dataAccessError);
+            size = 2 + BerEncoder_UInt32determineEncodedSize((uint32_t)self->value.dataAccessError);
         break;
 
     case MMS_VISIBLE_STRING:
@@ -582,49 +592,56 @@ MmsValue_encodeMmsData(MmsValue* self, uint8_t* buffer, int bufPos, bool encode)
         break;
     case MMS_BIT_STRING:
         if (encode)
-            bufPos = BerEncoder_encodeBitString(0x84, self->value.bitString.size,
-                    self->value.bitString.buf, buffer, bufPos);
+            bufPos =
+                BerEncoder_encodeBitString(0x84, self->value.bitString.size, self->value.bitString.buf, buffer, bufPos);
         else
             size = BerEncoder_determineEncodedBitStringSize(self->value.bitString.size);
         break;
 
     case MMS_BINARY_TIME:
         if (encode)
-            bufPos = BerEncoder_encodeOctetString(0x8c, self->value.binaryTime.buf,
-                    self->value.binaryTime.size, buffer, bufPos);
+            bufPos = BerEncoder_encodeOctetString(0x8c, self->value.binaryTime.buf, self->value.binaryTime.size, buffer,
+                                                  bufPos);
         else
             size = 2 + self->value.binaryTime.size;
         break;
     case MMS_OCTET_STRING:
         if (encode)
-            bufPos = BerEncoder_encodeOctetString(0x89, self->value.octetString.buf,
-                    self->value.octetString.size, buffer, bufPos);
+            bufPos = BerEncoder_encodeOctetString(0x89, self->value.octetString.buf, self->value.octetString.size,
+                                                  buffer, bufPos);
         else
-            size = 1 + BerEncoder_determineLengthSize(self->value.octetString.size)
-                        + self->value.octetString.size;
+            size = 1 + BerEncoder_determineLengthSize(self->value.octetString.size) + self->value.octetString.size;
         break;
 
-    case MMS_FLOAT:
+    case MMS_FLOAT: {
+        if (self->value.floatingPoint.formatWidth > 64)
         {
-            int floatSize = (self->value.floatingPoint.formatWidth / 8) + 1;
-
-            if (encode) {
-                bufPos = BerEncoder_encodeTL(0x87, floatSize, buffer, bufPos);
-                bufPos = BerEncoder_encodeFloat(self->value.floatingPoint.buf,
-                        self->value.floatingPoint.formatWidth,
-                        self->value.floatingPoint.exponentWidth,
-                        buffer, bufPos);
-            }
-            else
-                size = floatSize + 2; /* 2 for tag and length */
+            if (DEBUG_MMS_SERVER)
+                printf("MmsValue_encodeMmsData: error unsupported float size!\n");
+            size = 0;
+            break;
         }
-        break;
+
+        int floatSize = (self->value.floatingPoint.formatWidth / 8) + 1;
+
+        if (encode)
+        {
+            bufPos = BerEncoder_encodeTL(0x87, floatSize, buffer, bufPos);
+            bufPos = BerEncoder_encodeFloat(self->value.floatingPoint.buf, self->value.floatingPoint.formatWidth,
+                                            self->value.floatingPoint.exponentWidth, buffer, bufPos);
+        }
+        else
+            size = floatSize + 2; /* 2 for tag and length */
+    }
+    break;
+
     case MMS_STRING:
         if (encode)
             bufPos = BerEncoder_encodeStringWithTag(0x90, self->value.visibleString.buf, buffer, bufPos);
         else
             size = BerEncoder_determineEncodedStringSize(self->value.visibleString.buf);
         break;
+
     default:
         if (DEBUG_MMS_SERVER)
             printf("MmsValue_encodeMmsData: error unsupported type!\n");

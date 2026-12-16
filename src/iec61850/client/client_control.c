@@ -113,6 +113,33 @@ resetLastApplError(ControlObjectClient self)
     self->lastApplError.ctlNum = 0;
 }
 
+static bool
+typeSpecContainsArray(MmsVariableSpecification* typeSpec)
+{
+    if (typeSpec == NULL)
+        return false;
+
+    if (MmsVariableSpecification_getType(typeSpec) == MMS_ARRAY)
+        return true;
+
+    if (MmsVariableSpecification_getType(typeSpec) == MMS_STRUCTURE)
+    {
+        int size = MmsVariableSpecification_getSize(typeSpec);
+        int i;
+
+        for (i = 0; i < size; i++)
+        {
+            MmsVariableSpecification* child =
+                MmsVariableSpecification_getChildSpecificationByIndex(typeSpec, i);
+
+            if (typeSpecContainsArray(child))
+                return true;
+        }
+    }
+
+    return false;
+}
+
 ControlObjectClient
 ControlObjectClient_createEx(const char* objectReference, IedConnection connection, ControlModel ctlModel, MmsVariableSpecification* controlObjectSpec)
 {
@@ -173,6 +200,14 @@ ControlObjectClient_createEx(const char* objectReference, IedConnection connecti
     {
         if (DEBUG_IED_CLIENT)
             printf("IED_CLIENT:   \"Oper\" is missing required element\n");
+        goto exit_function;
+    }
+
+    if (typeSpecContainsArray(ctlVal))
+    {
+        if (DEBUG_IED_CLIENT)
+            printf("IED_CLIENT: ctlVal type contains an array - rejecting control object\n");
+
         goto exit_function;
     }
 
@@ -264,9 +299,9 @@ ControlObjectClient_destroy(ControlObjectClient self)
 {
     if (self)
     {
-        GLOBAL_FREEMEM(self->objectReference);
-
         iedConnection_removeControlClient(self->connection, self);
+
+        GLOBAL_FREEMEM(self->objectReference);
 
         if (self->ctlVal)
             MmsValue_delete(self->ctlVal);

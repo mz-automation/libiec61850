@@ -6,70 +6,75 @@
 
 #include "iec61850_client.h"
 
-#include <stdlib.h>
-#include <stdio.h>
 #include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 #include "hal_thread.h"
 
-static int running = 0;
+static bool running = false;
 
-void sigint_handler(int signalId)
+void
+sigint_handler(int signalId)
 {
-    running = 0;
+    running = false;
 }
-
 
 void
 reportCallbackFunction(void* parameter, ClientReport report)
 {
-    LinkedList dataSetDirectory = (LinkedList) parameter;
+    LinkedList dataSetDirectory = (LinkedList)parameter;
 
     MmsValue* dataSetValues = ClientReport_getDataSetValues(report);
 
-    printf("received report for %s with rptId %s\n", ClientReport_getRcbReference(report), ClientReport_getRptId(report));
+    printf("received report for %s with rptId %s\n", ClientReport_getRcbReference(report),
+           ClientReport_getRptId(report) ?  ClientReport_getRptId(report) : "null");
 
-    if (ClientReport_hasTimestamp(report)) {
+    if (ClientReport_hasTimestamp(report))
+    {
         time_t unixTime = ClientReport_getTimestamp(report) / 1000;
 
 #ifdef WIN32
-		char* timeBuf = ctime(&unixTime);
+        char* timeBuf = ctime(&unixTime);
 #else
-		char timeBuf[30];
-		ctime_r(&unixTime, timeBuf);
+        char timeBuf[30];
+        ctime_r(&unixTime, timeBuf);
 #endif
 
-        printf("  report contains timestamp (%u): %s", (unsigned int) unixTime, timeBuf);
+        printf("  report contains timestamp (%u): %s", (unsigned int)unixTime, timeBuf);
     }
 
-    if (dataSetDirectory) {
+    if (dataSetDirectory)
+    {
         int i;
-        for (i = 0; i < LinkedList_size(dataSetDirectory); i++) {
+        for (i = 0; i < LinkedList_size(dataSetDirectory); i++)
+        {
             ReasonForInclusion reason = ClientReport_getReasonForInclusion(report, i);
 
-            if (reason != IEC61850_REASON_NOT_INCLUDED) {
-
+            if (reason != IEC61850_REASON_NOT_INCLUDED)
+            {
                 char valBuffer[500];
                 sprintf(valBuffer, "no value");
 
-                if (dataSetValues) {
+                if (dataSetValues)
+                {
                     MmsValue* value = MmsValue_getElement(dataSetValues, i);
 
-                    if (value) {
+                    if (value)
+                    {
                         MmsValue_printToBuffer(value, valBuffer, 500);
                     }
                 }
 
                 LinkedList entry = LinkedList_get(dataSetDirectory, i);
 
-                char* entryName = (char*) entry->data;
+                char* entryName = (char*)entry->data;
 
                 printf("  %s (included for reason %i): %s\n", entryName, reason, valBuffer);
             }
         }
     }
-
 }
 
 int
@@ -86,7 +91,7 @@ main(int argc, char** argv)
     if (argc > 2)
         tcpPort = atoi(argv[2]);
 
-    running = 1;
+    running = true;
 
     signal(SIGINT, sigint_handler);
 
@@ -96,8 +101,8 @@ main(int argc, char** argv)
 
     IedConnection_connect(con, &error, hostname, tcpPort);
 
-    if (error == IED_ERROR_OK) {
-
+    if (error == IED_ERROR_OK)
+    {
         ClientReportControlBlock rcb = NULL;
         ClientDataSet clientDataSet = NULL;
         LinkedList dataSetDirectory = NULL;
@@ -105,23 +110,26 @@ main(int argc, char** argv)
         /* read data set directory */
         dataSetDirectory = IedConnection_getDataSetDirectory(con, &error, "simpleIOGenericIO/LLN0.Events", NULL);
 
-        if (error != IED_ERROR_OK) {
+        if (error != IED_ERROR_OK)
+        {
             printf("Reading data set directory failed!\n");
-        //    goto exit_error;
+            //    goto exit_error;
         }
 
         /* read data set */
         clientDataSet = IedConnection_readDataSetValues(con, &error, "simpleIOGenericIO/LLN0.Events", NULL);
 
-        if (clientDataSet == NULL) {
+        if (clientDataSet == NULL)
+        {
             printf("failed to read dataset\n");
-           // goto exit_error;
+            // goto exit_error;
         }
 
         /* Read RCB values */
         rcb = IedConnection_getRCBValues(con, &error, "simpleIOGenericIO/LLN0.RP.EventsRCB01", NULL);
 
-        if (error != IED_ERROR_OK) {
+        if (error != IED_ERROR_OK)
+        {
             printf("getRCBValues service error!\n");
             goto exit_error;
         }
@@ -129,18 +137,23 @@ main(int argc, char** argv)
         /* prepare the parameters of the RCP */
         ClientReportControlBlock_setResv(rcb, true);
         ClientReportControlBlock_setTrgOps(rcb, TRG_OPT_DATA_CHANGED | TRG_OPT_QUALITY_CHANGED | TRG_OPT_GI);
-        ClientReportControlBlock_setDataSetReference(rcb, "simpleIOGenericIO/LLN0$Events"); /* NOTE the "$" instead of "." ! */
+        ClientReportControlBlock_setDataSetReference(
+            rcb, "simpleIOGenericIO/LLN0$Events"); /* NOTE the "$" instead of "." ! */
         ClientReportControlBlock_setRptEna(rcb, true);
         ClientReportControlBlock_setGI(rcb, true);
 
         /* Configure the report receiver */
-        IedConnection_installReportHandler(con, "simpleIOGenericIO/LLN0.RP.EventsRCB", ClientReportControlBlock_getRptId(rcb), reportCallbackFunction,
-                (void*) dataSetDirectory);
+        IedConnection_installReportHandler(con, "simpleIOGenericIO/LLN0.RP.EventsRCB",
+                                           ClientReportControlBlock_getRptId(rcb), reportCallbackFunction,
+                                           (void*)dataSetDirectory);
 
         /* Write RCB parameters and enable report */
-        IedConnection_setRCBValues(con, &error, rcb, RCB_ELEMENT_RESV | RCB_ELEMENT_DATSET | RCB_ELEMENT_TRG_OPS | RCB_ELEMENT_RPT_ENA | RCB_ELEMENT_GI, true);
+        IedConnection_setRCBValues(
+            con, &error, rcb,
+            RCB_ELEMENT_RESV | RCB_ELEMENT_DATSET | RCB_ELEMENT_TRG_OPS | RCB_ELEMENT_RPT_ENA | RCB_ELEMENT_GI, true);
 
-        if (error != IED_ERROR_OK) {
+        if (error != IED_ERROR_OK)
+        {
             printf("setRCBValues service error!\n");
             goto exit_error;
         }
@@ -151,16 +164,19 @@ main(int argc, char** argv)
         ClientReportControlBlock_setGI(rcb, true);
         IedConnection_setRCBValues(con, &error, rcb, RCB_ELEMENT_GI, true);
 
-        if (error != IED_ERROR_OK) {
+        if (error != IED_ERROR_OK)
+        {
             printf("Error triggering a GI report (code: %i)\n", error);
         }
 
-        while (running) {
+        while (running)
+        {
             Thread_sleep(10);
 
             IedConnectionState conState = IedConnection_getState(con);
 
-            if (conState != IED_STATE_CONNECTED) {
+            if (conState != IED_STATE_CONNECTED)
+            {
                 printf("Connection closed by server!\n");
                 running = 0;
             }
@@ -170,7 +186,7 @@ main(int argc, char** argv)
         ClientReportControlBlock_setRptEna(rcb, false);
         IedConnection_setRCBValues(con, &error, rcb, RCB_ELEMENT_RPT_ENA, true);
 
-exit_error:
+    exit_error:
 
         IedConnection_close(con);
 
@@ -183,12 +199,11 @@ exit_error:
         if (dataSetDirectory)
             LinkedList_destroy(dataSetDirectory);
     }
-    else {
+    else
+    {
         printf("Failed to connect to %s:%i\n", hostname, tcpPort);
     }
 
     IedConnection_destroy(con);
     return 0;
 }
-
-

@@ -810,6 +810,9 @@ getNumberOfDigits(int value)
 char*
 MmsMapping_varAccessSpecToObjectReference(MmsVariableAccessSpecification* varAccessSpec)
 {
+    if (varAccessSpec->domainId == NULL || varAccessSpec->itemId == NULL)
+        return NULL;
+
     char* domainId = varAccessSpec->domainId;
     int domainIdLen = strlen(domainId);
 
@@ -838,6 +841,9 @@ MmsMapping_varAccessSpecToObjectReference(MmsVariableAccessSpecification* varAcc
     int newStringLen = (domainIdLen + 1) + (itemIdLen - 2) + arrayIndexLen + 4 /* for FC */ + componentPartLen + 1;
 
     char* newString = (char*)GLOBAL_MALLOC(newStringLen);
+
+    if (newString == NULL)
+        return NULL;
 
     char* targetPos = newString;
 

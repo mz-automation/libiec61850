@@ -49,6 +49,9 @@
 #define SECURE_TCP_PORT 3782
 #define BACKLOG 10
 
+/* Poll timeout used by the server worker loop. Higher values reduce idle CPU load. */
+#define ISO_SERVER_POLL_TIMEOUT_MS 10
+
 struct sIsoServer
 {
     IsoServerState state;
@@ -75,6 +78,7 @@ struct sIsoServer
 
 #if (CONFIG_MMS_SUPPORT_TLS == 1)
     TLSConfiguration tlsConfiguration;
+    bool tlsConnectionsDrivenByCaller;
 #if (CONFIG_MMS_THREADLESS_STACK != 1)
     Semaphore tlsConfigMutex; /* mutex to synchronize access to TLSConfiguration */
 #endif
@@ -139,6 +143,37 @@ unlockClientConnections(IsoServer self)
     Semaphore_post(self->openClientConnectionsMutex);
 }
 #endif /* (CONFIG_MAXIMUM_TCP_CLIENT_CONNECTIONS == -1) */
+
+static bool
+getClientConnection(IsoServer self, IsoConnection connection)
+{
+    bool connectionFound = false;
+
+#if (CONFIG_MMS_THREADLESS_STACK != 1) && (CONFIG_MMS_SINGLE_THREADED == 0)
+    lockClientConnections(self);
+#endif
+
+#if (CONFIG_MAXIMUM_TCP_CLIENT_CONNECTIONS == -1)
+    connectionFound = LinkedList_contains(self->openClientConnections, connection);
+#else
+    int i;
+
+    for (i = 0; i < CONFIG_MAXIMUM_TCP_CLIENT_CONNECTIONS; i++)
+    {
+        if (self->openClientConnections[i] == connection)
+        {
+            connectionFound = true;
+            break;
+        }
+    }
+#endif
+
+#if (CONFIG_MMS_THREADLESS_STACK != 1) && (CONFIG_MMS_SINGLE_THREADED == 0)
+    unlockClientConnections(self);
+#endif
+
+    return connectionFound;
+}
 
 static void
 addClientConnection(IsoServer self, IsoConnection connection)
@@ -246,6 +281,7 @@ removeTerminatedConnections(IsoServer self, bool isSingleThread)
             if (IsoConnection_getState(isoConnection) == ISO_CON_STATE_STOPPED)
             {
                 self->connectionHandler(ISO_CONNECTION_CLOSED, self->connectionHandlerParameter, isoConnection);
+                IsoConnection_removeFromHandleSet(isoConnection, self->handleset);
 
                 IsoConnection_close(isoConnection);
             }
@@ -275,10 +311,9 @@ removeTerminatedConnections(IsoServer self, bool isSingleThread)
                 if (IsoConnection_getState(isoConnection) == ISO_CON_STATE_STOPPED)
                 {
                     self->connectionHandler(ISO_CONNECTION_CLOSED, self->connectionHandlerParameter, isoConnection);
+                    IsoConnection_removeFromHandleSet(isoConnection, self->handleset);
 
                     IsoConnection_close(isoConnection);
-
-                    IsoConnection_removeFromHandleSet(isoConnection, self->handleset);
                 }
             }
 
@@ -310,6 +345,7 @@ IsoServer_closeConnection(IsoServer self, IsoConnection con)
     {
         closed = true;
         printf("ISO_SERVER (%p): Connection (%p) removed\n", self, con);
+
         IsoConnection_close(con);
         IsoConnection_destroy(con);
     }
@@ -447,12 +483,6 @@ handleClientConnections(IsoServer self)
 
                 IsoConnection_handleTcpConnection(self->openClientConnections[i], true);
             }
-            else
-            {
-                IsoConnection_destroy(self->openClientConnections[i]);
-
-                self->openClientConnections[i] = NULL;
-            }
         }
     }
 
@@ -505,6 +535,34 @@ exit_function:
     return success;
 }
 
+void
+IsoServer_tickTLSConnections(IsoServer self)
+{
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+    if (!self->tlsConnectionsDrivenByCaller || getState(self) != ISO_SVR_STATE_RUNNING)
+        return;
+
+    bool connectionFailed = false;
+#if (CONFIG_MAXIMUM_TCP_CLIENT_CONNECTIONS == -1)
+    LinkedList entry = LinkedList_getNext(self->openClientConnections);
+    while (entry)
+    {
+        if (!IsoConnection_tickTLS((IsoConnection)LinkedList_getData(entry)))
+            connectionFailed = true;
+        entry = LinkedList_getNext(entry);
+    }
+#else
+    for (int i = 0; i < CONFIG_MAXIMUM_TCP_CLIENT_CONNECTIONS; i++)
+        if (self->openClientConnections[i] && !IsoConnection_tickTLS(self->openClientConnections[i]))
+            connectionFailed = true;
+#endif
+    if (connectionFailed)
+        removeTerminatedConnections(self, true);
+#else
+    (void)self;
+#endif
+}
+
 /** used by single and multi-threaded versions
  *
  * \param isSingleThread when true server is running in single thread or non-thread mode
@@ -519,9 +577,13 @@ handleIsoConnections(IsoServer self, bool isSingleThread)
          * by the connection thread.
          */
         callTickHandlerForClientConnections(self);
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+        /* A silent TLS peer can expire without making any socket readable. */
+        removeTerminatedConnections(self, true);
+#endif
     }
 
-    if (Handleset_waitReady(self->handleset, 1) < 1)
+    if (Handleset_waitReady(self->handleset, ISO_SERVER_POLL_TIMEOUT_MS) < 1)
         return;
 
     Socket connectionSocket;
@@ -571,7 +633,13 @@ handleIsoConnections(IsoServer self, bool isSingleThread)
             self->connectionHandler(ISO_CONNECTION_OPENED, self->connectionHandlerParameter, isoConnection);
 
             if (isSingleThread == false)
-                IsoConnection_start(isoConnection);
+            {
+                /** only start the connection if it is still in the list (wasn't closed by handler) */
+                if (getClientConnection(self, isoConnection))
+                {
+                    IsoConnection_start(isoConnection);
+                }
+            }
         }
         else
         {
@@ -796,6 +864,9 @@ IsoServer_startListening(IsoServer self)
         goto exit_function;
     }
 
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+    self->tlsConnectionsDrivenByCaller = false;
+#endif
     self->state = ISO_SVR_STATE_IDLE;
 
 #if (CONFIG_MAXIMUM_TCP_CLIENT_CONNECTIONS == -1)
@@ -822,6 +893,9 @@ exit_function:
 void
 IsoServer_startListeningThreadless(IsoServer self)
 {
+#if (CONFIG_MMS_SUPPORT_TLS == 1)
+    self->tlsConnectionsDrivenByCaller = true;
+#endif
     if (!setupIsoServer(self))
     {
         if (DEBUG_ISO_SERVER)
